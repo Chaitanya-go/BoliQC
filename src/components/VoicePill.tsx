@@ -50,7 +50,7 @@ export function VoicePill() {
   if (!speech.current) {
     speech.current = new SpeechInput({
       onInterim: setInterim,
-      onFinal: async (text) => {
+      onFinal: async (text, alternatives) => {
         setInterim('');
         // never let the audio clip hold up the reading: give the recorder at most 800 ms
         const clip = await Promise.race([
@@ -58,7 +58,7 @@ export function VoicePill() {
           new Promise<null>((r) => setTimeout(() => r(null), 800)),
         ]);
         try {
-          handleUtterance(text, 'voice', clip);
+          handleUtterance(text, 'voice', clip, alternatives);
         } catch (err) {
           useStore.getState().logSpeech({ raw: text, source: 'voice', status: 'ERROR', message: `Parser error: ${(err as Error).message}` });
         }

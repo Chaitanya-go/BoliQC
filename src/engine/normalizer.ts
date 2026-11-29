@@ -5,6 +5,7 @@
 import {
   DECIMAL_WORDS, DEVANAGARI_WORDS, FRACTION_ZERO_WORDS, HUNDRED_WORDS, NUMBER_WORDS, THOUSAND_WORDS,
 } from './vocabulary';
+import { fixMishearings } from './mishear';
 
 export type Token =
   | { kind: 'word'; text: string; index: number }
@@ -27,7 +28,7 @@ export function cleanText(raw: string): string {
   s = s.replace(/[—–,;:!?"'()[\]{}…]/g, ' ');
   s = s.replace(/(\d)-(?=\d)/g, '$1 ');              // "42.08-42.03" (a pause) -> two numbers
   s = s.replace(/-(?![0-9])/g, ' ');                 // stray dashes; "-42.03" keeps its sign
-  return s.replace(/\s+/g, ' ').trim();
+  return fixMishearings(s.replace(/\s+/g, ' ').trim());
 }
 
 type Raw = { text: string; num?: number; digitsOnly?: boolean };

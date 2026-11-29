@@ -62,6 +62,11 @@ export const DEVANAGARI_WORDS: Record<string, string> = {
   'पॉइंट्स': 'point', 'पाइंट': 'point', 'डॉट': 'point',
   'सीएनसी': 'cnc', 'बेच': 'batch', 'लोट': 'lot', 'पीस': 'piece',
   'डायमीटर': 'diameter', 'डायामीटर': 'diameter', 'आउटर': 'outer', 'इनर': 'inner', 'ओडी': 'od', 'आईडी': 'id', 'लेंथ': 'length', 'लेन्थ': 'length', 'डेप्थ': 'depth',
+  // results and words hi-IN writes in Devanagari
+  'फेल': 'fail', 'फ़ेल': 'fail', 'फैल': 'fail', 'फेल्ड': 'failed', 'पास्ड': 'passed', 'पासड': 'passed',
+  'रीवर्क': 'rework', 'रिवर्क्ड': 'rework', 'री': 're', 'वर्क': 'work', 'रीजेक्ट': 'reject', 'रिजेक्टेड': 'rejected', 'स्क्रैप': 'scrap', 'नॉट': 'not',
+  'बोअर': 'bore', 'बोरे': 'bore', 'बोर्ड': 'bore', 'बोरिंग': 'bore', 'लेंग्थ': 'length', 'लैंथ': 'length', 'डेप्त': 'depth', 'विड्थ': 'width', 'हार्डनेस': 'hardness',
+  'एमएम': 'mm', 'मिमी': 'mm', 'मिलीमीटर': 'mm', 'मशीन्स': 'machine', 'मसीन': 'machine', 'बैच्': 'batch', 'बेंच': 'batch', 'लॉट्स': 'lot',
   'टॉलरेंस': 'tolerance', 'प्लस': 'plus', 'माइनस': 'minus', 'ओके': 'ok', 'रिजेक्शन': 'reject', 'स्क्रैच': 'scratch',
 };
 

@@ -1,7 +1,7 @@
 // Glue between the engine and the app: one function handles every utterance,
 // whether it came from the live mic or a demo button. Same path for both.
 
-import { parseUtterance, resolveConfirmation, type InspectionRecord, type Context, type Slots } from './engine';
+import { parseUtterance, resolveConfirmation, type InspectionRecord, type InspectionResult, type Context, type Slots } from './engine';
 import { tokenize } from './engine/normalizer';
 import { DIMENSIONS } from './engine/vocabulary';
 import { currentColumns, currentRows, useStore, type Cells, type Chip, type Row } from './store';
@@ -137,10 +137,33 @@ function slotChips(slots: Slots): Chip[] {
     .map((text) => ({ text }));
 }
 
-export function handleUtterance(transcript: string, source: Row['source'], clip: Blob | null = null) {
-  const text = transcript.trim();
-  if (!text) return;
+const SCORE: Record<string, number> = { LOGGED: 5, NEEDS_CONFIRMATION: 3, CONTEXT_SET: 2, NEEDS_CLARIFICATION: 1, IGNORED: 0 };
+
+/**
+ * The browser gives a few guesses for what was said. Use the one the engine understands best,
+ * so a mishearing in the first guess doesn't force the inspector to repeat the sentence.
+ * Ties keep the browser's first guess.
+ */
+export function bestGuess(guesses: string[], templateId: string, ctx: Parameters<typeof parseUtterance>[2], draft: Parameters<typeof parseUtterance>[3], pending: InspectionResult | null): string {
+  const list = [...new Set(guesses.map((g) => g.trim()).filter(Boolean))];
+  if (list.length < 2) return list[0] ?? '';
+  if (pending) return list.find((g) => resolveConfirmation(pending, g, templateId).kind !== 'unclear') ?? list[0];
+  let best = list[0];
+  let bestScore = -1;
+  for (const g of list) {
+    const { result } = parseUtterance(g, templateId, ctx, draft);
+    const score = (SCORE[result.status] ?? 0) + (result.record?.spoken ? 1 : 0);
+    if (score > bestScore) { best = g; bestScore = score; }
+  }
+  return best;
+}
+
+export function handleUtterance(transcript: string, source: Row['source'], clip: Blob | null = null, alternatives: string[] = []) {
   const s = useStore.getState();
+  const text = alternatives.length
+    ? bestGuess([transcript, ...alternatives], s.templateId, patrolContext(), s.draft, s.pending?.result ?? null)
+    : transcript.trim();
+  if (!text) return;
   const display = tokenize(text).map((t) => ({ text: t.text, struck: false }));
   const log = (status: Parameters<typeof s.logSpeech>[0]['status'], message: string) => s.logSpeech({ raw: text, source, status, message });
 

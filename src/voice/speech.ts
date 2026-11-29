@@ -14,7 +14,8 @@ export type ListenState = 'idle' | 'hold' | 'locked';
 
 export interface SpeechCallbacks {
   onInterim: (text: string) => void;
-  onFinal: (text: string) => void;
+  /** text = the browser's best guess; alternatives = other full-sentence guesses, best first. */
+  onFinal: (text: string, alternatives: string[]) => void;
   onState: (s: ListenState) => void;
   onError: (msg: string) => void;
   /** The browser started / stopped hearing sound that looks like speech. */
@@ -33,6 +34,20 @@ export const SILENCE_HINT_MS = 7000;
 
 export function speechSupported(): boolean {
   return typeof window !== 'undefined' && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+}
+
+/**
+ * Full-sentence guesses from per-piece alternatives: the browser's pick for every piece,
+ * then one piece swapped at a time (keeps the list short: no combinatorial blow-up).
+ */
+export function sentenceAlternatives(pieces: string[][], max = 8): string[] {
+  const top = pieces.map((p) => p[0]);
+  const out = [top.join(' ').trim()];
+  pieces.forEach((alts, i) => alts.slice(1).forEach((alt) => {
+    const s = [...top.slice(0, i), alt, ...top.slice(i + 1)].join(' ').trim();
+    if (!out.includes(s)) out.push(s);
+  }));
+  return out.slice(0, max);
 }
 
 export interface DeviceInfo { mobile: boolean; android: boolean; ios: boolean; brave: boolean; opera: boolean; inApp: boolean }
@@ -65,6 +80,8 @@ export class SpeechInput {
   private state: ListenState = 'idle';
   private muted = false;
   private buffer = '';
+  /** alternatives for each final piece in the buffer (index 0 = the browser's pick) */
+  private pieces: string[][] = [];
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private heardAnything = false;
   private silenceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -83,6 +100,7 @@ export class SpeechInput {
     if (issue) { this.cb.onError(issue); return; }
     if (this.state !== 'idle') { this.setState(mode); return; }
     this.buffer = '';
+    this.pieces = [];
     this.heardAnything = false;
     this.setState(mode);
     this.spawn();
@@ -139,8 +157,10 @@ export class SpeechInput {
   private flush() {
     clearTimeout(this.flushTimer);
     const text = this.buffer.trim();
+    const pieces = this.pieces;
     this.buffer = '';
-    if (text) this.cb.onFinal(text);
+    this.pieces = [];
+    if (text) this.cb.onFinal(text, sentenceAlternatives(pieces).filter((a) => a !== text));
   }
 
   private spawn() {
@@ -150,7 +170,7 @@ export class SpeechInput {
     // Android Chrome repeats words in continuous mode; one phrase per session there, we restart on end
     rec.continuous = !this.device.android;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 4; // the parser picks the guess it understands best
 
     rec.onaudiostart = () => { if (this.rec === rec) { this.cb.onAudioStart?.(); this.armSilenceWatch(); } };
     rec.onspeechstart = () => { if (this.rec === rec) { this.heardAnything = true; clearTimeout(this.silenceTimer); this.cb.onHearing?.(true); } };
@@ -164,7 +184,12 @@ export class SpeechInput {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
         const text = r[0].transcript.trim();
-        if (r.isFinal) this.buffer = `${this.buffer} ${text}`.trim();
+        if (r.isFinal) {
+          this.buffer = `${this.buffer} ${text}`.trim();
+          const alts: string[] = [];
+          for (let k = 0; k < r.length; k++) { const t = String(r[k]?.transcript ?? '').trim(); if (t && !alts.includes(t)) alts.push(t); }
+          this.pieces.push(alts.length ? alts : [text]);
+        }
         else interim += text + ' ';
       }
       // still talking (or just finished a piece): wait for a real pause before sending
