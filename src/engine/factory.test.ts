@@ -53,3 +53,18 @@ describe('factory dimensions (Dimensions editor)', () => {
     expect(parse('body 8.01 pass').record?.dimension).toBe('Body');
   });
 });
+
+describe('moving to another machine', () => {
+  it('does not carry the old lot over: asks for the new one', () => {
+    const r = parseUtterance('machine chhe, bore 42.02 pass', 'inprocess', { machine: 'CNC-03', lot: 'B409', part: 4 }).result;
+    expect(r).toMatchObject({ status: 'NEEDS_CLARIFICATION', missing: 'lot' });
+  });
+  it('same machine keeps its lot', () => {
+    const r = parseUtterance('machine teen, bore 42.02 pass', 'inprocess', { machine: 'CNC-03', lot: 'B409' }).result;
+    expect(r.record?.lot).toBe('B409');
+  });
+  it('new machine with its lot is logged directly', () => {
+    const r = parseUtterance('machine chhe batch 415 bore 42.02 pass', 'inprocess', { machine: 'CNC-03', lot: 'B409' }).result;
+    expect(r.record).toMatchObject({ machine: 'CNC-06', lot: 'B415' });
+  });
+});

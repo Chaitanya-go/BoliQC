@@ -104,8 +104,10 @@ export function validate(ex: Extraction, templateId: string, ctx: Context = {}):
 
   const template = getTemplate(templateId);
   const machine = slots.machine ?? ctx.machine;
-  const lot = slots.lot ?? ctx.lot;
-  const part = slots.part ?? ctx.part;
+  // A different machine usually runs a different lot: never carry the old machine's lot / part over.
+  const movedMachine = slots.machine !== undefined && ctx.machine !== undefined && slots.machine !== ctx.machine;
+  const lot = slots.lot ?? (movedMachine ? undefined : ctx.lot);
+  const part = slots.part ?? (movedMachine ? undefined : ctx.part);
 
   // "machine teen, batch 409" with no reading: that's the inspector arriving at a machine. Remember it.
   const hasCount = slots.checkedQty !== undefined || slots.rejectedQty !== undefined;
