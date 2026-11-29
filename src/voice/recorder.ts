@@ -7,6 +7,8 @@ export class AudioClipRecorder {
   private chunks: Blob[] = [];
   private running = false;
 
+  get active(): boolean { return this.running; }
+
   async start(): Promise<void> {
     if (this.running || typeof MediaRecorder === 'undefined') return;
     try {

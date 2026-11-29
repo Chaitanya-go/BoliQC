@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { bindMicMute, handleUtterance } from '../controller';
-import { SpeechInput, speechSupported, type ListenState } from '../voice/speech';
+import { SpeechInput, deviceInfo, speechBrowserIssue, type ListenState } from '../voice/speech';
 import { AudioClipRecorder } from '../voice/recorder';
 import { HeardLine } from './SidePanel';
 import { ChevronUpIcon, LockIcon, MicIcon, SpeakerIcon, SpeakerOffIcon, StopIcon, UnlockIcon } from './Icons';
@@ -38,7 +38,14 @@ export function VoicePill() {
   const speech = useRef<SpeechInput | null>(null);
   const recorder = useRef(new AudioClipRecorder());
   const startY = useRef<number | null>(null);
-  const supported = speechSupported();
+  const [hearing, setHearing] = useState(false);
+  // Opening the mic twice (speech + audio-proof recorder) starves speech recognition on phones and
+  // some headsets: the mic shows active but nothing is heard. Phones never record; desktops stop
+  // recording by themselves the first time speech hears nothing while the recorder is on.
+  const proofOff = useRef(deviceInfo().mobile);
+  const browserIssue = speechBrowserIssue();
+  const supported = !browserIssue;
+  const log = (message: string) => useStore.getState().logSpeech({ raw: '(mic)', source: 'voice', status: 'ERROR', message });
 
   if (!speech.current) {
     speech.current = new SpeechInput({
@@ -66,6 +73,22 @@ export function VoicePill() {
         setTimeout(() => setError(null), 6000);
         useStore.getState().logSpeech({ raw: '(no text)', source: 'voice', status: 'ERROR', message: m });
       },
+      onHearing: setHearing,
+      onAudioStart: () => { if (!proofOff.current) void recorder.current.start(); },
+      onSilent: () => {
+        if (recorder.current.active) {
+          // the recorder is probably holding the mic: give it back to speech recognition
+          recorder.current.stop();
+          proofOff.current = true;
+          log('Mic was open but silent, so audio proof is off on this device (text hash instead). Listening again.');
+          speech.current?.restart();
+          return;
+        }
+        const m = 'Mic is on but the browser hears no sound. Check the mic is not muted and the right one is picked (lock icon in the address bar → Site settings, and Windows Sound → Input).';
+        setError(m);
+        setTimeout(() => setError(null), 9000);
+        log(m);
+      },
     });
   }
 
@@ -75,7 +98,6 @@ export function VoicePill() {
   const begin = (mode: 'hold' | 'locked') => {
     setError(null);
     speech.current!.start(mode);
-    void recorder.current.start();
   };
   const lock = () => speech.current!.lock();
   const release = () => speech.current!.release();
@@ -116,7 +138,8 @@ export function VoicePill() {
   };
 
   const stateText = !supported
-    ? 'Live voice needs Chrome or Edge · demo phrases work everywhere'
+    ? `${browserIssue} · demo phrases work everywhere`
+    : state !== 'idle' && hearing ? 'Hearing you…'
     : state === 'hold' ? 'Listening… release to send · slide up to lock'
     : state === 'locked' ? `Hands-free patrol · ${lang} · pause after each reading`
     : pending ? 'Waiting: say "haan" or the right number'

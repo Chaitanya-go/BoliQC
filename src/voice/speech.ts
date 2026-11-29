@@ -17,13 +17,47 @@ export interface SpeechCallbacks {
   onFinal: (text: string) => void;
   onState: (s: ListenState) => void;
   onError: (msg: string) => void;
+  /** The browser started / stopped hearing sound that looks like speech. */
+  onHearing?: (hearing: boolean) => void;
+  /** The browser opened the mic for recognition (safe moment to start the audio-proof recorder). */
+  onAudioStart?: () => void;
+  /** Mic is open but recognition has heard no sound for a while. */
+  onSilent?: () => void;
 }
 
 /** Silence after the last word before a hands-free sentence is sent. */
 export const PAUSE_MS = 1300;
 
+/** No speech for this long after the mic opened = the browser is probably not getting audio. */
+export const SILENCE_HINT_MS = 7000;
+
 export function speechSupported(): boolean {
   return typeof window !== 'undefined' && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+}
+
+export interface DeviceInfo { mobile: boolean; android: boolean; ios: boolean; brave: boolean; opera: boolean; inApp: boolean }
+
+export function deviceInfo(ua = typeof navigator !== 'undefined' ? navigator.userAgent : '', nav: any = typeof navigator !== 'undefined' ? navigator : {}): DeviceInfo {
+  const android = /Android/i.test(ua);
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints ?? 0) > 1);
+  return {
+    android,
+    ios,
+    mobile: android || ios || /Mobi/i.test(ua),
+    brave: !!nav.brave,
+    opera: /OPR\/|Opera/i.test(ua),
+    // WhatsApp / Instagram / Facebook / Android WebView in-app browsers have no working speech service
+    inApp: /; wv\)|FBAN|FBAV|Instagram|WhatsApp|Line\//i.test(ua),
+  };
+}
+
+/** A sentence explaining why live voice won't work in this browser, or null if it should. */
+export function speechBrowserIssue(d: DeviceInfo = deviceInfo(), supported = speechSupported()): string | null {
+  if (d.inApp) return 'This is an in-app browser (WhatsApp / Instagram). Open the link in Chrome for live voice.';
+  if (d.brave) return 'Brave blocks the speech service. Open BoliQC in Chrome or Edge for live voice.';
+  if (d.opera) return 'Opera has no working speech service. Open BoliQC in Chrome or Edge for live voice.';
+  if (!supported) return d.ios ? 'Live voice needs Safari or Chrome on iOS 14.5+.' : 'Live voice needs Chrome or Edge. Demo phrases work everywhere.';
+  return null;
 }
 
 export class SpeechInput {
@@ -33,6 +67,8 @@ export class SpeechInput {
   private buffer = '';
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private heardAnything = false;
+  private silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  private device = deviceInfo();
   lang: string = 'en-IN';
 
   constructor(private cb: SpeechCallbacks) {}
@@ -43,7 +79,8 @@ export class SpeechInput {
   setMuted(m: boolean) { this.muted = m; }
 
   start(mode: 'hold' | 'locked') {
-    if (!speechSupported()) { this.cb.onError('Live voice needs Chrome or Edge. Demo phrases work everywhere.'); return; }
+    const issue = speechBrowserIssue(this.device);
+    if (issue) { this.cb.onError(issue); return; }
     if (this.state !== 'idle') { this.setState(mode); return; }
     this.buffer = '';
     this.heardAnything = false;
@@ -65,8 +102,19 @@ export class SpeechInput {
     try { this.rec?.stop(); } catch { /* already stopped */ }
   }
 
+  /** Open a fresh recognition session (e.g. after another app/recorder released the mic). */
+  restart() {
+    if (this.state === 'idle') return;
+    const old = this.rec;
+    this.rec = null;
+    try { old?.abort(); } catch { /* ignore */ }
+    this.spawn();
+  }
+
   /** Stop hands-free: send anything already heard, then stop. */
   stop() {
+    clearTimeout(this.silenceTimer);
+    this.cb.onHearing?.(false);
     this.flush();
     this.setState('idle');
     try { this.rec?.abort(); } catch { /* already stopped */ }
@@ -75,6 +123,13 @@ export class SpeechInput {
   }
 
   private setState(s: ListenState) { this.state = s; this.cb.onState(s); }
+
+  private armSilenceWatch() {
+    clearTimeout(this.silenceTimer);
+    this.silenceTimer = setTimeout(() => {
+      if (this.state !== 'idle' && !this.heardAnything) this.cb.onSilent?.();
+    }, SILENCE_HINT_MS);
+  }
 
   private scheduleFlush() {
     clearTimeout(this.flushTimer);
@@ -92,13 +147,19 @@ export class SpeechInput {
     const Ctor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     const rec: SR = new Ctor();
     rec.lang = this.lang;
-    rec.continuous = true;
+    // Android Chrome repeats words in continuous mode; one phrase per session there, we restart on end
+    rec.continuous = !this.device.android;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
+    rec.onaudiostart = () => { if (this.rec === rec) { this.cb.onAudioStart?.(); this.armSilenceWatch(); } };
+    rec.onspeechstart = () => { if (this.rec === rec) { this.heardAnything = true; clearTimeout(this.silenceTimer); this.cb.onHearing?.(true); } };
+    rec.onspeechend = () => { if (this.rec === rec) this.cb.onHearing?.(false); };
+
     rec.onresult = (e: any) => {
-      if (this.muted) return;
+      if (this.rec !== rec || this.muted) return;
       this.heardAnything = true;
+      clearTimeout(this.silenceTimer);
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
@@ -112,20 +173,25 @@ export class SpeechInput {
     };
 
     rec.onerror = (e: any) => {
-      if (e.error === 'aborted') return;
-      if (e.error === 'no-speech') { if (this.state !== 'locked') this.cb.onError('No speech detected by the browser. Check the right microphone is selected.'); return; }
+      if (this.rec !== rec || e.error === 'aborted') return;
+      if (e.error === 'no-speech') {
+        if (!this.heardAnything) this.cb.onSilent?.();
+        if (this.state !== 'locked') this.cb.onError('No speech detected by the browser. Check the right microphone is selected.');
+        return;
+      }
       if (e.error === 'audio-capture') { this.cb.onError('No microphone found. Plug in a mic / headset and reload.'); this.setState('idle'); return; }
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         this.cb.onError('Microphone blocked. Allow mic access in the address bar, or use the demo phrases.');
         this.setState('idle');
         return;
       }
-      if (e.error === 'network') this.cb.onError('Speech service unreachable (Chrome speech needs internet). Demo phrases still work.');
+      if (e.error === 'network') this.cb.onError(this.device.brave ? 'Brave blocks the speech service. Open BoliQC in Chrome or Edge.' : 'Speech service unreachable (Chrome speech needs internet; some office / college Wi-Fi blocks it). Demo phrases still work.');
       else this.cb.onError(`Speech error: ${e.error}`);
     };
 
     rec.onend = () => {
       if (this.rec !== rec) return;
+      this.cb.onHearing?.(false);
       if (this.state === 'locked') {
         // Chrome ended the session after silence: restart, keep the buffer and its pending flush
         try { rec.start(); } catch { setTimeout(() => this.state === 'locked' && this.spawn(), 250); }
@@ -133,6 +199,7 @@ export class SpeechInput {
       }
       if (this.state === 'hold') { try { rec.start(); } catch { /* ignore */ } return; }
       // push-to-talk released: send everything that was said while holding
+      clearTimeout(this.silenceTimer);
       if (!this.buffer.trim() && !this.heardAnything) this.cb.onError('Heard nothing. Keep holding until you finish speaking, or slide up to lock.');
       this.flush();
       this.cb.onInterim('');
