@@ -104,6 +104,11 @@ interface State {
   setPending: (p: Pending | null) => void;
   addAlert: (a: Omit<Alert, 'id' | 'at'>) => void;
   addAudit: (a: Omit<AuditEntry, 'id' | 'at'>) => void;
+  clearSpeechLog: () => void;
+  clearAlerts: () => void;
+  clearAudit: () => void;
+  /** Fresh start for a demo: every sheet, alerts, speech log, audit, last heard and the context bar. Columns are kept. */
+  resetDemo: () => void;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -234,6 +239,14 @@ export const useStore = create<State>()(
         setPending: (pending) => set({ pending }),
         addAlert: (a) => set((s) => ({ alerts: [{ ...a, id: uid(), at: new Date().toTimeString().slice(0, 5) }, ...s.alerts].slice(0, 30) })),
         addAudit: (a) => set((s) => ({ audit: [{ ...a, id: uid(), at: new Date().toISOString() }, ...s.audit].slice(0, 500), savedAt: Date.now() })),
+        clearSpeechLog: () => set({ speechLog: [], savedAt: Date.now() }),
+        clearAlerts: () => set({ alerts: [], savedAt: Date.now() }),
+        clearAudit: () => set({ audit: [], savedAt: Date.now() }),
+        resetDemo: () => set((s) => ({
+          sheets: { [s.templateId]: padRows([]) },
+          cursor: 0, ctx: { inspector: s.ctx.inspector }, draft: null, pending: null,
+          alerts: [], audit: [], speechLog: [], heard: null, savedAt: Date.now(),
+        })),
       };
     },
     {

@@ -52,6 +52,7 @@ export function SidePanel() {
   const pending = useStore((s) => s.pending);
   const speechLog = useStore((s) => s.speechLog);
   const ctx = useStore((s) => s.ctx);
+  const { clearAlerts, clearAudit, clearSpeechLog } = useStore.getState();
 
   return (
     <aside className="side" aria-label="Live parse, alerts and audit">
@@ -85,7 +86,10 @@ export function SidePanel() {
         <section className={`card card-${alerts[0].level}`}>
           <header className="card-head">
             <span className="card-title"><AlertIcon /> Shift-lead alert</span>
-            <CopyButton text={alerts[0].text} label="Copy for WhatsApp" />
+            <span className="head-actions">
+              <CopyButton text={alerts[0].text} label="Copy for WhatsApp" />
+              <button className="link-btn" onClick={clearAlerts} title="Dismiss all alerts">Clear</button>
+            </span>
           </header>
           <p className="alert-text">{alerts[0].text}</p>
           {alerts.slice(1, 4).map((a) => (
@@ -97,7 +101,24 @@ export function SidePanel() {
       <section className="card">
         <header className="card-head">
           <span className="card-title"><ShieldIcon /> Audit sidecar (SHA-256)</span>
-          <span className="count-badge">{audit.length} entries</span>
+          <span className="head-actions">
+            <span className="count-badge">{audit.length} {audit.length === 1 ? 'entry' : 'entries'}</span>
+            {audit.length > 0 && (
+              <button
+                className="link-btn"
+                title="Clear the audit trail saved in this browser"
+                onClick={() => {
+                  if (confirm('Clear the audit trail in this browser?\n\nIn real use the audit trail is kept permanently as proof each reading was taken live. Clear it only for demos or testing. Export to .xlsx first if you need it (the export includes an Audit trail sheet).')) {
+                    audioClips.forEach((url) => URL.revokeObjectURL(url));
+                    audioClips.clear();
+                    clearAudit();
+                  }
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </span>
         </header>
         {audit.length ? audit.slice(0, 5).map((a) => {
           const url = audioClips.get(a.id);
@@ -112,7 +133,10 @@ export function SidePanel() {
       </section>
 
       <section className="card">
-        <header className="card-head"><span className="card-title"><WaveIcon /> Recent speech (exactly as heard)</span></header>
+        <header className="card-head">
+          <span className="card-title"><WaveIcon /> Recent speech (exactly as heard)</span>
+          {speechLog.length > 0 && <button className="link-btn" onClick={clearSpeechLog}>Clear</button>}
+        </header>
         {speechLog.length ? speechLog.slice(0, 6).map((e, i) => (
           <div key={i} className="slog">
             <div className="raw">"{e.raw}"</div>
