@@ -1,0 +1,58 @@
+# Runs on every push: the same steps a judge would take.
+#   1. unit tests + production build
+#   2. `docker compose up` with NO .env file, then load http://localhost:3000
+name: Check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  docker-compose-up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make sure there is no .env (the app must start without keys)
+        run: test ! -f .env
+
+      - name: docker compose up
+        run: docker compose up -d --build
+
+      - name: Wait for http://localhost:3000
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000 > page.html; then echo "up after ${i}s"; break; fi
+            sleep 1
+          done
+          test -s page.html
+
+      - name: Main page and assets are served
+        run: |
+          grep -q "<title>BoliQC</title>" page.html
+          asset=$(grep -o 'src="/assets/[^"]*\.js"' page.html | head -1 | sed 's/src="//;s/"//')
+          echo "main script: $asset"
+          curl -fsS "http://localhost:3000$asset" -o /dev/null
+          # page refresh on any path still serves the app
+          curl -fsS http://localhost:3000/some/deep/link | grep -q "<title>BoliQC</title>"
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop
+        if: always()
+        run: docker compose down

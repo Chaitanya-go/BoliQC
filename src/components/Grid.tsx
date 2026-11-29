@@ -1,0 +1,113 @@
+import { useMemo } from 'react';
+import { currentColumns, isBlank, statusTone, useStore, type Column } from '../store';
+import { getTemplate } from '../engine';
+import { PlusIcon, TableIcon, TrashIcon } from './Icons';
+import { padded } from './rows';
+import { ContextBar } from './ContextBar';
+
+const NUMERIC = new Set(['actual', 'dev', 'part']);
+
+export function Grid() {
+  const sheet = useStore((s) => s.sheets[s.templateId]);
+  const colState = useStore((s) => s.columns);
+  const templateId = useStore((s) => s.templateId);
+  const cursor = useStore((s) => s.cursor);
+  const { setCursor, editCell, addRow, deleteRow, clearSheet, addColumn, renameColumn, deleteColumn, resetColumns } = useStore.getState();
+  const rows = useMemo(() => padded(sheet), [sheet]);
+  const columns = currentColumns({ columns: colState, templateId });
+  const template = getTemplate(templateId);
+  const filled = rows.filter((r) => !isBlank(r)).length;
+  const fileName = `${template.short}_Inspection_Log_${new Date().toISOString().slice(0, 10)}`;
+
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>, r: number, c: number) => {
+    if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = e.key === 'ArrowUp' ? r - 1 : r + 1;
+      const el = document.querySelector<HTMLInputElement>(`[data-cell="${next}-${c}"]`);
+      el?.focus();
+      if (el) setCursor(next);
+    }
+  };
+
+  const removeColumn = (col: Column) => {
+    const hasData = rows.some((r) => r.cells[col.id]);
+    if (hasData && !confirm(`Delete the "${col.label}" column and the values in it?`)) return;
+    deleteColumn(col.id);
+  };
+
+  return (
+    <section className="sheet-area" aria-label="Inspection sheet">
+      <ContextBar />
+      <div className="sheet-card">
+      <div className="sheet-tools">
+        <span className="file-name"><TableIcon /> {fileName}.xlsx</span>
+        <span className="muted small">{filled} {filled === 1 ? 'reading' : 'readings'} · click any cell or column name to edit</span>
+        <span className="spacer" />
+        <button className="ghost" onClick={addRow} aria-label="Add row below the cursor" title="Add row below the cursor"><PlusIcon /> Row</button>
+        <button className="ghost" onClick={deleteRow} aria-label="Delete the cursor row" title="Delete the cursor row"><TrashIcon /> Row</button>
+        <button className="ghost" onClick={() => addColumn()} aria-label="Add column" title="Add a custom column"><PlusIcon /> Column</button>
+        <button className="ghost" onClick={() => { if (confirm('Restore the default columns? Custom columns are removed.')) resetColumns(); }}>Reset columns</button>
+        <button className="ghost danger" onClick={() => { if (confirm('Clear every row in this sheet? This cannot be undone.')) clearSheet(); }}>Clear</button>
+      </div>
+      <div className="grid-wrap">
+        <table className="grid">
+          <colgroup>
+            <col style={{ width: 40 }} />
+            {columns.map((c) => <col key={c.id} style={{ width: c.width }} />)}
+          </colgroup>
+          <thead>
+            <tr>
+              <th className="rowhead">#</th>
+              {columns.map((c) => (
+                <th key={c.id} className={c.field ? '' : 'custom'} title={c.field ? 'Filled by voice. Click to rename.' : `Custom column. Fill by hand, or say "${c.label} <value>".`}>
+                  <div className="th-inner">
+                    <input className="th-label" aria-label="Column name" value={c.label} onChange={(e) => renameColumn(c.id, e.target.value)} />
+                    <button className="th-del" aria-label={`Delete column ${c.label}`} onClick={() => removeColumn(c)}>×</button>
+                  </div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, ri) => {
+              const tone = statusTone(row.cells.status);
+              return (
+                <tr key={row.id + (row.injectedAt ?? '')} className={ri === cursor ? 'cursor' : ''}>
+                  <td className="rowhead" onClick={() => setCursor(ri)} title="Put the voice cursor on this row">{ri + 1}</td>
+                  {columns.map((c, ci) => {
+                    const cls = [
+                      NUMERIC.has(c.field ?? '') ? 'num' : '',
+                      c.field === 'status' ? 'status-cell' : '',
+                      c.field === 'status' && tone ? `tone-${tone}` : '',
+                      c.field === 'status' && (row.cells.note ?? '').includes('Spec check') ? 'spec-flag' : '',
+                      c.field === 'actual' && tone === 'confirm' ? 'tone-confirm' : '',
+                      row.injectedAt && Date.now() - row.injectedAt < 3000 ? 'typed' : '',
+                    ].join(' ');
+                    return (
+                      <td key={c.id} className={cls}>
+                        <input
+                          data-cell={`${ri}-${ci}`}
+                          aria-label={`${c.label} row ${ri + 1}`}
+                          value={row.cells[c.id] ?? ''}
+                          placeholder={ri === cursor && ci === 0 && isBlank(row) ? 'Next voice entry lands here…' : undefined}
+                          style={row.injectedAt ? { animationDelay: `${ci * 55}ms` } : undefined}
+                          onFocus={() => setCursor(ri)}
+                          onChange={(e) => editCell(ri, c.id, e.target.value)}
+                          onKeyDown={(e) => onKey(e, ri, ci)}
+                        />
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      </div>
+      <p className="muted small" style={{ marginTop: 8 }}>
+        Voice fills the highlighted row and moves down. Click any cell or column name to edit it; × deletes a column. Custom columns fill by voice too: a column named "Operator" picks up "operator Ramesh".
+      </p>
+    </section>
+  );
+}

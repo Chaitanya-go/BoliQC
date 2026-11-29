@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "BoliQC — Voice to Google Sheets (proof of concept)",
+  "version": "0.2.0",
+  "description": "Sends each reading logged by voice in the BoliQC app straight into the selected row of an open Google Sheet.",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": [
+    "https://docs.google.com/spreadsheets/*",
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:*/*", "http://127.0.0.1:*/*"],
+      "js": ["bridge-app.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://docs.google.com/spreadsheets/*"],
+      "js": ["inject-sheets.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_title": "BoliQC voice injector" }
+}

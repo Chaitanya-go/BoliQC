@@ -1,0 +1,9 @@
+services:
+  boliqc:
+    build: .
+    image: boliqc:latest
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+# No keys or .env needed. BoliQC is a static site served by nginx; optional VITE_* keys
+# (see .env.example) are read when the app is built, not at runtime.
