@@ -3,6 +3,7 @@
 // Runs on cleaned, lowercase text (see normalizer.cleanText). Pure data + small rules.
 
 import { NUMBER_WORDS } from './vocabulary';
+import { factoryPhrases, factoryVersion } from './templates';
 
 /** Whole-word mishearings seen with Chrome en-IN / hi-IN. Key -> what the inspector meant. */
 export const MISHEARINGS: Record<string, string> = {
@@ -12,6 +13,8 @@ export const MISHEARINGS: Record<string, string> = {
   audi: 'od', audie: 'od', body: 'od', odie: 'od', oddie: 'od', outar: 'outer',
   // length / depth
   lenght: 'length', lengh: 'length', lent: 'length', dept: 'depth', death: 'depth', deapth: 'depth', debt: 'depth',
+  // width
+  widh: 'width', vidth: 'width', wedth: 'width', widths: 'width', wirth: 'width',
   // lot / batch
   bat: 'batch', bats: 'batch', badge: 'batch', batchh: 'batch', baatch: 'batch', bacth: 'batch',
   load: 'lot', plot: 'lot', lots: 'lot', loud: 'lot', lotte: 'lot',
@@ -41,8 +44,8 @@ const ID_KEYWORDS = new Set(['machine', 'mc', 'cnc', 'vmc', 'batch', 'lot', 'par
 const DIM_WORDS = new Set(['bore', 'od', 'id', 'outer', 'inner', 'diameter', 'dia', 'length', 'depth', 'width', 'height', 'thickness', 'mm']);
 
 /** Long keywords that may be fixed by a one-letter slip ("lenght", "machinr"). Short words are too risky. */
-const FUZZY_TARGETS = ['machine', 'batch', 'length', 'depth', 'outer', 'inside', 'diameter', 'rework', 'reject', 'rejected', 'passed', 'failed', 'accept', 'accepted', 'hardness', 'chamfer'];
-const NEVER_FUZZ = new Set(['think', 'thing', 'match', 'catch', 'inter', 'order', 'other', 'outed', 'better', 'letter', 'eighth']);
+const FUZZY_TARGETS = ['machine', 'batch', 'length', 'depth', 'width', 'height', 'radius', 'thread', 'outer', 'inside', 'diameter', 'rework', 'reject', 'rejected', 'passed', 'failed', 'accept', 'accepted', 'hardness', 'chamfer'];
+const NEVER_FUZZ = new Set(['weight', 'eighth', 'bread', 'threat', 'radios', 'think', 'thing', 'match', 'catch', 'inter', 'order', 'other', 'outed', 'better', 'letter', 'eighth']);
 
 /** Damerau-Levenshtein distance, capped: returns >1 as soon as it is clearly more than one edit. */
 function withinOneEdit(a: string, b: string): boolean {
@@ -67,12 +70,26 @@ function fuzzy(w: string): string | undefined {
 
 const isDigit = (w: string) => /^\d$/.test(w);
 
+let ownWords = new Set<string>();
+let ownVersion = -1;
+/** A factory's own dimension words are never "corrected" into something else. */
+function factoryWords(): Set<string> {
+  if (ownVersion !== factoryVersion()) {
+    ownWords = new Set(factoryPhrases().flatMap(([p]) => p.split(' ')));
+    ownVersion = factoryVersion();
+  }
+  return ownWords;
+}
+
 export function fixMishearings(cleaned: string): string {
   let words = cleaned.split(' ').filter(Boolean);
   if (!words.length) return cleaned;
+  const own = factoryWords();
 
   // 1. word-level fixes
-  words = words.map((w) => (FUZZY_TARGETS.includes(w) ? w : MISHEARINGS[w] ?? fuzzy(w) ?? w));
+  words = words.map((w) => (FUZZY_TARGETS.includes(w) || own.has(w) ? w : MISHEARINGS[w] ?? fuzzy(w) ?? w));
+  // "with 20.5" is almost always "width 20.5"
+  words = words.map((w, i) => (w === 'with' && /^\d/.test(words[i + 1] ?? '') ? 'width' : w));
 
   // 2. "machine tree" -> "machine 3"
   words = words.map((w, i) => (i > 0 && ID_KEYWORDS.has(words[i - 1]) && NUMBER_SOUNDALIKES[w] ? NUMBER_SOUNDALIKES[w] : w));

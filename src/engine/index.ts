@@ -9,8 +9,9 @@ import { YES_WORDS } from './vocabulary';
 export type { Extraction, InspectionResult, Context };
 export type { InspectionRecord, ResultStatus } from './validator';
 export type { Disposition, DisplayWord } from './slotFiller';
-export { TEMPLATES, getTemplate, formatSpec } from './templates';
-export type { Template, DimensionSpec } from './templates';
+export { TEMPLATES, getTemplate, formatSpec, setFactoryDimensions, defaultFactoryDimensions, slugKey } from './templates';
+export { dimLabel } from './validator';
+export type { Template, DimensionSpec, FactoryDimension, DimKind } from './templates';
 
 export interface ParseOutput { extraction: Extraction; result: InspectionResult; ms: number }
 

@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { currentColumns, isBlank, statusTone, useStore, type Column } from '../store';
 import { getTemplate } from '../engine';
-import { PlusIcon, TableIcon, TrashIcon } from './Icons';
+import { PlusIcon, RulerIcon, TableIcon, TrashIcon } from './Icons';
+import { DimensionsEditor } from './DimensionsEditor';
 import { padded } from './rows';
 import { ContextBar } from './ContextBar';
 
@@ -15,6 +16,8 @@ export function Grid() {
   const { setCursor, editCell, addRow, deleteRow, clearSheet, addColumn, renameColumn, deleteColumn, resetColumns } = useStore.getState();
   const rows = useMemo(() => padded(sheet), [sheet]);
   const columns = currentColumns({ columns: colState, templateId });
+  useStore((s) => s.dims); // re-render when the factory edits its dimensions
+  const [editDims, setEditDims] = useState(false);
   const template = getTemplate(templateId);
   const filled = rows.filter((r) => !isBlank(r)).length;
   const fileName = `${template.short}_Inspection_Log_${new Date().toISOString().slice(0, 10)}`;
@@ -40,11 +43,13 @@ export function Grid() {
       <ContextBar />
       <div className="sheet-card">
       <div className="sheet-tools">
+        {editDims && <DimensionsEditor onClose={() => setEditDims(false)} />}
         <span className="file-name"><TableIcon /> {fileName}.xlsx</span>
         <span className="muted small">{filled} {filled === 1 ? 'reading' : 'readings'} · click any cell or column name to edit</span>
         <span className="spacer" />
         <button className="ghost" onClick={addRow} aria-label="Add row below the cursor" title="Add row below the cursor"><PlusIcon /> Row</button>
         <button className="ghost" onClick={deleteRow} aria-label="Delete the cursor row" title="Delete the cursor row"><TrashIcon /> Row</button>
+        <button className="ghost" onClick={() => setEditDims(true)} title="What your shop checks, the words inspectors say, and the specs"><RulerIcon /> Dimensions</button>
         <button className="ghost" onClick={() => addColumn()} aria-label="Add column" title="Add a custom column"><PlusIcon /> Column</button>
         <button className="ghost" onClick={() => { if (confirm('Restore the default columns? Custom columns are removed.')) resetColumns(); }}>Reset columns</button>
         <button className="ghost danger" onClick={() => { if (confirm('Clear every row in this sheet? This cannot be undone.')) clearSheet(); }} title="Clear the rows of this sheet only">Clear</button>      </div>

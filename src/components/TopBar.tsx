@@ -27,6 +27,7 @@ export function TopBar() {
   const { setTemplate, setView, setLang, setTheme } = useStore.getState();
   const rows = useMemo(() => padded(sheet), [sheet]);
   const columns = currentColumns({ columns: colState, templateId });
+  useStore((s) => s.dims); // spec summary follows the Dimensions editor
   const template = getTemplate(templateId);
   const ago = useAgo(savedAt);
   const [copied, setCopied] = useState(false);

@@ -10,8 +10,9 @@
 // Deterministic: same words in, same record out, in well under a millisecond.
 
 import { tokenize, type Token } from './normalizer';
+import { factoryPhrases, factoryVersion } from './templates';
 import {
-  DEFECT_WORDS, DIMENSIONS, DISPOSITION_WORDS, RETRACTION_WORDS, SLOT_KEYWORDS, type SlotKeyword,
+  DEFECT_WORDS, DIMENSIONS, DISPOSITION_WORDS, RETRACTION_WORDS, SLOT_KEYWORDS, YES_WORDS, type SlotKeyword,
 } from './vocabulary';
 
 export type Disposition = 'PASS' | 'REWORK' | 'FAIL';
@@ -58,7 +59,19 @@ function phrases<T>(pairs: Array<[string, T]>): Phrase<T>[] {
 }
 
 const SLOT_PHRASES = phrases<SlotKeyword>(SLOT_KEYWORDS);
-const DIM_PHRASES = phrases<string>(DIMENSIONS.flatMap((d) => d.phrases.map((p): [string, string] => [p, d.key])));
+const BUILTIN_DIMS: Array<[string, string]> = DIMENSIONS.flatMap((d) => d.phrases.map((p): [string, string] => [p, d.key]));
+let dimCache: { v: number; list: Phrase<string>[] } = { v: -1, list: [] };
+/** Built-in dimension words plus the factory's own (Dimensions editor). Factory words win on ties. */
+function dimPhrases(): Phrase<string>[] {
+  if (dimCache.v !== factoryVersion()) dimCache = { v: factoryVersion(), list: phrases<string>([...factoryPhrases(), ...BUILTIN_DIMS]) };
+  return dimCache.list;
+}
+
+/** Words that are never a dimension name, even right before a number. */
+const NOT_A_NAME = new Set([
+  ...FILLERS, 'mm', 'reading', 'value', 'measurement', 'measured', 'size', 'approx', 'about', 'around', 'exactly', 'total', 'and', 'aur', 'then', 'phir',
+  'toh', 'to', 'ye', 'yeh', 'wo', 'woh', 'was', 'at', 'of', 'me', 'mein', 'par', 'pe', 'se', 'aaj', 'abhi', 'bhi', 'ab', 'so', 'okay', 'ok', 'um', 'uh', 'hmm', 'aa', 'raha', 'rahi', 'aaya', 'aayi', 'gaya', 'are', 'it', 'its', 'this', 'that', 'here', 'yahan', 'wahan', 'kitna', 'minus', 'plus', 'equal', 'equals',
+]);
 const DISP_PHRASES = phrases<Disposition>(DISPOSITION_WORDS);
 const DEFECT_PHRASES = phrases<string>(DEFECT_WORDS);
 
@@ -85,6 +98,7 @@ export function extract(transcript: string): Extraction {
   let pending: SlotName | null = null; // slot re-opened by a retraction
   let lastWasTrigger = false;
   const loose: Extraction['loose'] = [];
+  let valueIdx = -1;
 
   const triggers = new Set<number>();
   const committed = new Set<number>();
@@ -124,7 +138,7 @@ export function extract(transcript: string): Extraction {
       const kw = matchAt(tokens, i, SLOT_PHRASES);
       if (kw) { expect = { slot: kw.value, word: kw.words[0], age: 0 }; pending = null; i += kw.words.length; continue; }
 
-      const dim = matchAt(tokens, i, DIM_PHRASES);
+      const dim = matchAt(tokens, i, dimPhrases());
       if (dim) {
         assign('dimension', dim.value, range(i, dim.words.length));
         expect = null;
@@ -177,7 +191,7 @@ export function extract(transcript: string): Extraction {
     else if (target === 'lot') assign('lot', `B${Math.round(t.value)}`, [i]);
     else if (target === 'part') assign('part', Math.round(t.value), [i]);
     else if (target === 'tolerance') assign('tolerance', t.value, [i]);
-    else if (target === 'value') assign('value', t.text, [i]);
+    else if (target === 'value') { assign('value', t.text, [i]); valueIdx = i; }
     else if (target === 'checkedQty') assign('checkedQty', Math.round(t.value), [i]);
 
     if (target) { expect = null; pending = null; }
@@ -195,7 +209,23 @@ export function extract(transcript: string): Extraction {
   if (slots.value === undefined && afterIds.length && !isCountOrDefect && (saidMm || slots.machine || slots.lot || slots.part !== undefined)) {
     const pick = afterIds[afterIds.length - 1];
     slots.value = pick.text;
+    valueIdx = pick.index ?? -1;
     loose.splice(loose.indexOf(pick), 1);
+  }
+
+  // "keyway 8.02 pass": a word we don't know, right before the reading, is the factory's own
+  // name for the feature. Log it under that name instead of asking "which dimension?".
+  if (slots.value !== undefined && slots.dimension === undefined && valueIdx > 0) {
+    const name: string[] = [];
+    for (let k = valueIdx - 1; k >= 0 && name.length < 3; k--) {
+      const tk = tokens[k];
+      if (tk.kind !== 'word' || struck.has(k) || k <= lastIdIdx) break;
+      if (NOT_A_NAME.has(tk.text)) { if (name.length) break; continue; }
+      if (matchAt(tokens, k, SLOT_PHRASES) || matchAt(tokens, k, DISP_PHRASES) || matchAt(tokens, k, DEFECT_PHRASES) || RETRACTION_WORDS.has(tk.text) || YES_WORDS.has(tk.text)) break;
+      name.unshift(tk.text);
+    }
+    const label = name.join(' ');
+    if (label.length >= 2 && /[a-z]/.test(label)) slots.dimension = `custom:${label}`;
   }
 
   const hasInspectionData = ['machine', 'lot', 'part', 'dimension', 'value', 'tolerance', 'defect', 'checkedQty', 'rejectedQty']

@@ -288,3 +288,28 @@ table.grid { border-collapse: collapse; table-layout: fixed; width: max-content;
   .pill-say { max-width: 40vw; }
   .footer-note, .link-state, .saved { display: none; }
 }
+
+/* ── Dimensions editor ─────────────────────────────────────────────── */
+.dims-dialog { width: min(980px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+.dims-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+.dims-dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 50px); }
+.dims-head { padding: 18px 20px 10px; border-bottom: 1px solid var(--border); }
+.dims-head h2 { margin: 0 0 6px; font-size: 16px; }
+.dims-head p { margin: 0; max-width: 72ch; line-height: 1.5; }
+.dims-table-wrap { overflow: auto; padding: 8px 20px; }
+.dims-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dims-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--text-2); padding: 6px 6px; white-space: nowrap; }
+.dims-table td { padding: 4px 6px; border-top: 1px solid var(--border); }
+.dims-table input, .dims-table select { width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-2); color: var(--text); font-size: 13px; }
+.dims-table input:focus, .dims-table select:focus { outline: 2px solid var(--focus); outline-offset: -1px; background: var(--surface); }
+.dims-table input.num { width: 84px; font-family: var(--mono); }
+.dims-table input.unit { width: 64px; }
+.dims-foot { display: flex; gap: 8px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.dims-foot .spacer { flex: 1; }
+@media (max-width: 700px) {
+  .dims-table thead { display: none; }
+  .dims-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 0; border-top: 1px solid var(--border); }
+  .dims-table td { border: 0; padding: 0; }
+  .dims-table td:nth-child(2) { grid-column: 1 / -1; }
+  .dims-table input.num, .dims-table input.unit { width: 100%; }
+}

@@ -31,6 +31,7 @@ Without Docker: `npm install` then `npm run dev` (Node 20+). Run the tests with 
 | Speak one reading | **Hold** the mic button (or the **spacebar**), speak, release |
 | Hands-free patrol | Hold the mic and **slide up to lock** (or press **L** while holding the spacebar). Tap ■ to stop |
 | No microphone? | Click the **demo phrases** at the bottom. They go through exactly the same engine |
+| Your factory's own checks | **Dimensions** (above the sheet): add what your shop measures, the words inspectors say for it ("chabi" for keyway), and optionally nominal ± tolerance. Anything not listed still logs under the name said before the number: "PCD 80.1 ok" → PCD |
 | Big-glance view | **Patrol mode**: last reading in huge digits, colour = verdict, drift trend |
 | Get the data out | **.xlsx** (a real Excel file with colours and an audit sheet) or **Copy for Sheets** (paste into Google Sheets) |
 
@@ -45,6 +46,8 @@ Demo buttons ──────────────────────�
             ┌──────── src/engine (pure TypeScript, no AI model, ~0.2 ms) ────────┐
             │ normalizer   Hinglish + Devanagari numbers → digits                  │
             │              "char sau nau" → 409, "bayalis point zero teen" → 42.03 │
+            │ mishear      fixes what Chrome mishears: board→bore, fell→fail,      │
+            │              "batch 4 0 9"→409; picks the best of Chrome's guesses   │
             │ slotFiller   machine · lot · part · dimension · value · tolerance    │
             │              retraction stack: "nahi / ruko / galat / sorry" pops    │
             │              the last value and re-opens that slot                   │
@@ -60,7 +63,7 @@ Demo buttons ──────────────────────�
    · audit log (timestamp + SHA-256 of the audio clip) · .xlsx / TSV export
 ```
 
-**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 110 unit tests (`src/engine/engine.test.ts`, `src/sheet/export.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". Every push runs those tests plus `docker compose up` on GitHub (badge above).
+**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 121 unit tests (`src/engine/engine.test.ts`, `src/sheet/export.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". Every push runs those tests plus `docker compose up` on GitHub (badge above).
 
 **Feedback is silent by default.** A soft chime means logged, a double beep means out of tolerance, silence means chatter was ignored. The app speaks only one short question, and only when a reading can't be trusted. The mic is muted while it speaks so it never logs its own voice.
 

@@ -3,7 +3,7 @@
 
 import { parseUtterance, resolveConfirmation, type InspectionRecord, type InspectionResult, type Context, type Slots } from './engine';
 import { tokenize } from './engine/normalizer';
-import { DIMENSIONS } from './engine/vocabulary';
+import { dimLabel } from './engine/validator';
 import { currentColumns, currentRows, useStore, type Cells, type Chip, type Row } from './store';
 import { playEarcon, speak } from './voice/feedback';
 import { sha256Hex } from './voice/recorder';
@@ -131,7 +131,7 @@ function chipsFor(rec: InspectionRecord | undefined, provisional = false): Chip[
 }
 
 function slotChips(slots: Slots): Chip[] {
-  const dim = slots.dimension ? DIMENSIONS.find((d) => d.key === slots.dimension)?.label ?? slots.dimension : undefined;
+  const dim = slots.dimension ? dimLabel(slots.dimension) : undefined;
   return [slots.machine, slots.lot, slots.part !== undefined ? `Part ${slots.part}` : undefined, dim, slots.value]
     .filter((v): v is string => !!v)
     .map((text) => ({ text }));

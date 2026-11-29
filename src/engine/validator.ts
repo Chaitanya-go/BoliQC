@@ -7,7 +7,7 @@
 
 import type { Disposition, Extraction, Missing, Slots } from './slotFiller';
 import { DIMENSIONS } from './vocabulary';
-import { formatSpec, getTemplate, type DimensionSpec } from './templates';
+import { factoryLabel, factoryUnit, formatSpec, getTemplate, type DimensionSpec } from './templates';
 
 export type ResultStatus = 'LOGGED' | 'NEEDS_CONFIRMATION' | 'NEEDS_CLARIFICATION' | 'CONTEXT_SET' | 'IGNORED';
 
@@ -90,8 +90,12 @@ export function suggestCorrection(spec: DimensionSpec, value: number): string | 
   return candidates[0].toFixed(digits);
 }
 
-function dimLabel(key: string): string {
-  return DIMENSIONS.find((d) => d.key === key)?.label ?? key;
+export function dimLabel(key: string): string {
+  if (key.startsWith('custom:')) {
+    // "pcd" -> "PCD", "surface finish" -> "Surface Finish"
+    return key.slice(7).split(' ').map((w) => (w.length <= 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(' ');
+  }
+  return factoryLabel(key) ?? DIMENSIONS.find((d) => d.key === key)?.label ?? key;
 }
 
 export function validate(ex: Extraction, templateId: string, ctx: Context = {}): InspectionResult {
@@ -147,7 +151,7 @@ export function validate(ex: Extraction, templateId: string, ctx: Context = {}):
     return {
       status: 'LOGGED',
       message: `${dimLabel(slots.dimension)} ${slots.value}${spoken ? ` → ${spoken}` : ' logged (no result said)'}`,
-      record: { ...base, dimension: dimLabel(slots.dimension), dimensionKey: slots.dimension, spec: '—', actual: slots.value, unit: 'mm', deviation: null, tol: null, disposition: spoken, spoken, specCheck: null, auto: false, note: spoken ? '' : 'Result not spoken' },
+      record: { ...base, dimension: dimLabel(slots.dimension), dimensionKey: slots.dimension, spec: '—', actual: slots.value, unit: slots.dimension.startsWith('custom:') ? '' : factoryUnit(slots.dimension) ?? 'mm', deviation: null, tol: null, disposition: spoken, spoken, specCheck: null, auto: false, note: spoken ? '' : 'Result not spoken' },
     };
   }
 

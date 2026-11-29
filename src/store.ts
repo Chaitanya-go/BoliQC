@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 import type { Context, Disposition, DisplayWord, Draft, InspectionRecord, InspectionResult } from './engine';
+import { setFactoryDimensions, type FactoryDimension } from './engine';
 
 /** Fields the voice engine knows how to fill. A column linked to a field gets filled by voice. */
 export type Field = 'time' | 'inspector' | 'machine' | 'lot' | 'part' | 'dimension' | 'spec' | 'actual' | 'dev' | 'status' | 'note';
@@ -83,6 +84,9 @@ interface State {
   theme: 'light' | 'dark' | 'auto';
   /** Spoken questions ("Reading confirm karo…"). Off = question tone + on-screen text only. */
   voicePrompts: boolean;
+  /** The factory's own dimensions per template (Dimensions editor). Missing = built-in specs. */
+  dims: Record<string, FactoryDimension[]>;
+  setDims: (templateId: string, list: FactoryDimension[] | null) => void;
 
   setTheme: (t: State['theme']) => void;
   setVoicePrompts: (on: boolean) => void;
@@ -191,7 +195,13 @@ export const useStore = create<State>()(
         sheetsLink: { installed: false },
         theme: 'light',
         voicePrompts: true,
+        dims: {},
 
+        setDims: (templateId, list) => set((s) => {
+          const dims = { ...s.dims };
+          if (list) dims[templateId] = list; else delete dims[templateId];
+          return { dims, savedAt: Date.now() };
+        }),
         setTheme: (theme) => set({ theme }),
         setVoicePrompts: (voicePrompts) => set({ voicePrompts }),
         setListenState: (listenState) => set({ listenState }),
@@ -265,11 +275,15 @@ export const useStore = create<State>()(
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
         templateId: s.templateId, sheets: s.sheets, columns: s.columns, cursor: s.cursor, view: s.view, lang: s.lang,
-        ctx: s.ctx, alerts: s.alerts, audit: s.audit, savedAt: s.savedAt, speechLog: s.speechLog, heard: s.heard, theme: s.theme, voicePrompts: s.voicePrompts,
+        ctx: s.ctx, alerts: s.alerts, audit: s.audit, savedAt: s.savedAt, speechLog: s.speechLog, heard: s.heard, theme: s.theme, voicePrompts: s.voicePrompts, dims: s.dims,
       }),
     },
   ),
 );
+
+// keep the parser's dimension list in step with the editor (and with what was saved last time)
+setFactoryDimensions(useStore.getState().dims);
+useStore.subscribe((s, prev) => { if (s.dims !== prev.dims) setFactoryDimensions(s.dims); });
 
 export function currentRows(s: Pick<State, 'sheets' | 'templateId'>): Row[] {
   return padRows(s.sheets[s.templateId] ?? []);
