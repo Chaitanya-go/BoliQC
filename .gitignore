@@ -9,3 +9,5 @@ dist
 # local editor / assistant settings
 .claude/
 .vscode/
+# submission material (deck, video script) is kept outside the repo
+pitch-deck/

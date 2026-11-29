@@ -63,17 +63,17 @@ Demo buttons ──────────────────────�
    · audit log (timestamp + SHA-256 of the audio clip) · .xlsx / TSV export
 ```
 
-**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 125 unit tests (in `src/engine/`, `src/voice/` and `src/sheet/`). A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair, including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". Every push runs those tests plus `docker compose up` on GitHub (badge above).
+**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 125 unit tests (in `src/engine/`, `src/voice/` and `src/sheet/`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair. Every push runs those tests plus `docker compose up` on GitHub (badge above).
 
 **Feedback is silent by default.** A soft chime means logged, a double beep means out of tolerance, silence means chatter was ignored. The app speaks only one short question, and only when a reading can't be trusted. The mic is muted while it speaks so it never logs its own voice.
 
 ## Project layout
 
 ```
-src/engine/      parser (normalizer, slotFiller, validator, templates, vocabulary) + tests
+src/engine/      parser (normalizer, mishear, slotFiller, validator, templates, vocabulary) + tests
 src/voice/       speech recognition wrapper, audio recorder + hashing, earcons / spoken prompt
 src/sheet/       .xlsx and TSV export + tests
-src/components/  TopBar, Grid, SidePanel, PatrolView, VoicePill (drag-to-lock), DemoBar
+src/components/  TopBar, Grid, DimensionsEditor, SidePanel, PatrolView, VoicePill (drag-to-lock), DemoBar
 src/controller.ts  one handler for every utterance (mic and demo buttons use the same path)
 src/sheetsLink.ts  hands each logged row to the optional Chrome extension
 chrome-extension/  proof of concept: sends voice-logged rows into an open Google Sheet (see its README)

@@ -3,3 +3,5 @@ dist
 .env
 .git
 *.log
+# submission material (deck, video script) is kept outside the repo
+pitch-deck
