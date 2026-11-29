@@ -4,6 +4,8 @@
 
 **Scaler × Wispr Flow: India Runs on Voice Hackathon 2026 · Theme: Livelihoods and small business**
 
+**Live demo: https://boli-qc.vercel.app** (open in Chrome or Edge; no sign-in, no keys)
+
 A QC patrol inspector holds a micrometer in oily hands beside a running CNC machine and says, in Hinglish:
 
 > "Machine teen, batch 409, part number six, bore diameter 42 point 08 — **nahi ruko**, 42 point 03, pass hai"

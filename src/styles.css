@@ -266,6 +266,18 @@ table.grid { border-collapse: collapse; table-layout: fixed; width: max-content;
   .brand-text small, .saved { display: none; }
   .seg button svg { display: none; }
 }
+/* phones: demo phrases scroll with the page instead of covering it; only the slim voice pill floats */
+@media (max-width: 700px) {
+  .topbar { position: static; }
+  .demobar { position: static; padding: 12px 16px 96px; }
+  .pill-dock { bottom: 10px !important; }
+  .pill { padding: 6px 10px 6px 6px; gap: 6px; }
+  .pill-text { display: none; }
+  .main { padding-bottom: 16px !important; }
+  .patrol { padding-bottom: 16px !important; }
+  .typed-say input { width: 100%; }
+  .typed-say { flex: 1; }
+}
 @media (max-width: 900px) {
   .main { grid-template-columns: 1fr; padding-bottom: 200px; }
   .patrol { grid-template-columns: 1fr; padding: 16px 16px 220px; }
