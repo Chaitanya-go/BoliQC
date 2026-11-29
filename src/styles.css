@@ -189,6 +189,7 @@ table.grid { border-collapse: collapse; table-layout: fixed; width: max-content;
 .link-btn { border: none; background: transparent; padding: 2px 4px; font-size: 11.5px; font-weight: 600; color: var(--info-fg); }
 .link-btn:hover { background: transparent; text-decoration: underline; }
 .head-actions { display: inline-flex; align-items: center; gap: 4px; }
+.audit-note { margin: 0; font-size: 11.5px; color: var(--text-3); }
 .card-danger .link-btn { color: var(--reject-fg); }
 .audit-item { padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); font-size: 12px; }
 .audit-top { display: flex; gap: 8px; justify-content: space-between; font-weight: 600; }

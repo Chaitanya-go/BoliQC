@@ -49,7 +49,12 @@ export interface Heard {
   chips?: Chip[];
 }
 
-export interface SpeechLogEntry { at: string; raw: string; source: Row['source']; status: HeardStatus; message: string }
+export interface SpeechLogEntry { at: string; ts?: number; raw: string; source: Row['source']; status: HeardStatus; message: string }
+
+/** Recent speech is a short-term helper: entries disappear after this long. */
+export const SPEECH_LOG_TTL_MS = 10 * 60 * 1000;
+/** The audit panel shows this window; older entries stay saved and in the .xlsx export. */
+export const AUDIT_PANEL_WINDOW_MS = 30 * 60 * 1000;
 
 export interface Pending { result: InspectionResult; rowId: string }
 
@@ -107,8 +112,8 @@ interface State {
   clearSpeechLog: () => void;
   clearAlerts: () => void;
   clearAudit: () => void;
-  /** Fresh start for a demo: every sheet, alerts, speech log, audit, last heard and the context bar. Columns are kept. */
-  resetDemo: () => void;
+  /** Drop Recent speech entries older than SPEECH_LOG_TTL_MS. Rows and the audit trail are never auto-cleared. */
+  pruneSpeechLog: () => void;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -235,18 +240,19 @@ export const useStore = create<State>()(
         removeRow: (rowId) => updateRows((rows) => rows.map((r) => (r.id === rowId ? blankRow() : r))),
 
         setHeard: (heard) => set({ heard }),
-        logSpeech: (e) => set((s) => ({ speechLog: [{ ...e, at: new Date().toTimeString().slice(0, 8) }, ...s.speechLog].slice(0, 25) })),
+        logSpeech: (e) => set((s) => ({ speechLog: [{ ...e, at: new Date().toTimeString().slice(0, 8), ts: Date.now() }, ...s.speechLog].slice(0, 25) })),
+        pruneSpeechLog: () => {
+          const cutoff = Date.now() - SPEECH_LOG_TTL_MS;
+          const s = get();
+          const kept = s.speechLog.filter((e) => (e.ts ?? 0) > cutoff);
+          if (kept.length !== s.speechLog.length) set({ speechLog: kept });
+        },
         setPending: (pending) => set({ pending }),
         addAlert: (a) => set((s) => ({ alerts: [{ ...a, id: uid(), at: new Date().toTimeString().slice(0, 5) }, ...s.alerts].slice(0, 30) })),
         addAudit: (a) => set((s) => ({ audit: [{ ...a, id: uid(), at: new Date().toISOString() }, ...s.audit].slice(0, 500), savedAt: Date.now() })),
         clearSpeechLog: () => set({ speechLog: [], savedAt: Date.now() }),
         clearAlerts: () => set({ alerts: [], savedAt: Date.now() }),
         clearAudit: () => set({ audit: [], savedAt: Date.now() }),
-        resetDemo: () => set((s) => ({
-          sheets: { [s.templateId]: padRows([]) },
-          cursor: 0, ctx: { inspector: s.ctx.inspector }, draft: null, pending: null,
-          alerts: [], audit: [], speechLog: [], heard: null, savedAt: Date.now(),
-        })),
       };
     },
     {

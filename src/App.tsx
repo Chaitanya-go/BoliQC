@@ -19,6 +19,13 @@ export default function App() {
   // make sure the saved sheet has blank rows ready for the voice cursor
   useEffect(() => { useStore.getState().setTemplate(useStore.getState().templateId); }, []);
 
+  // Recent speech expires on its own (rows and the audit trail are never auto-cleared)
+  useEffect(() => {
+    useStore.getState().pruneSpeechLog();
+    const id = setInterval(() => useStore.getState().pruneSpeechLog(), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
   return (
     <div className="app">
       <TopBar />

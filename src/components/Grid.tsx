@@ -12,7 +12,7 @@ export function Grid() {
   const colState = useStore((s) => s.columns);
   const templateId = useStore((s) => s.templateId);
   const cursor = useStore((s) => s.cursor);
-  const { setCursor, editCell, addRow, deleteRow, clearSheet, resetDemo, addColumn, renameColumn, deleteColumn, resetColumns } = useStore.getState();
+  const { setCursor, editCell, addRow, deleteRow, clearSheet, addColumn, renameColumn, deleteColumn, resetColumns } = useStore.getState();
   const rows = useMemo(() => padded(sheet), [sheet]);
   const columns = currentColumns({ columns: colState, templateId });
   const template = getTemplate(templateId);
@@ -47,15 +47,7 @@ export function Grid() {
         <button className="ghost" onClick={deleteRow} aria-label="Delete the cursor row" title="Delete the cursor row"><TrashIcon /> Row</button>
         <button className="ghost" onClick={() => addColumn()} aria-label="Add column" title="Add a custom column"><PlusIcon /> Column</button>
         <button className="ghost" onClick={() => { if (confirm('Restore the default columns? Custom columns are removed.')) resetColumns(); }}>Reset columns</button>
-        <button className="ghost danger" onClick={() => { if (confirm('Clear every row in this sheet? This cannot be undone.')) clearSheet(); }} title="Clear the rows of this sheet only">Clear</button>
-        <button
-          className="ghost danger"
-          title="Fresh start: all rows, alerts, recent speech, audit trail and context. Columns are kept."
-          onClick={() => { if (confirm('Reset the demo?\n\nThis clears all rows, alerts, recent speech, the audit trail and the machine/lot context in this browser. Your columns are kept. This cannot be undone.')) resetDemo(); }}
-        >
-          Reset demo
-        </button>
-      </div>
+        <button className="ghost danger" onClick={() => { if (confirm('Clear every row in this sheet? This cannot be undone.')) clearSheet(); }} title="Clear the rows of this sheet only">Clear</button>      </div>
       <div className="grid-wrap">
         <table className="grid">
           <colgroup>

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useStore, type Heard } from '../store';
+import { useEffect, useState } from 'react';
+import { AUDIT_PANEL_WINDOW_MS, useStore, type Heard } from '../store';
 import { audioClips } from '../controller';
 import { AlertIcon, CheckIcon, CopyIcon, CpuIcon, PlayIcon, ShieldIcon, WaveIcon } from './Icons';
 
@@ -54,6 +54,12 @@ export function SidePanel() {
   const ctx = useStore((s) => s.ctx);
   const { clearAlerts, clearAudit, clearSpeechLog } = useStore.getState();
 
+  // re-check the time window every 30 s so old audit cards drop off the panel on their own
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
+  const recentAudit = audit.filter((a) => Date.parse(a.at) > Math.max(now, Date.now()) - AUDIT_PANEL_WINDOW_MS);
+  const olderAudit = audit.length - recentAudit.length;
+
   return (
     <aside className="side" aria-label="Live parse, alerts and audit">
       <section className="card">
@@ -102,7 +108,7 @@ export function SidePanel() {
         <header className="card-head">
           <span className="card-title"><ShieldIcon /> Audit sidecar (SHA-256)</span>
           <span className="head-actions">
-            <span className="count-badge">{audit.length} {audit.length === 1 ? 'entry' : 'entries'}</span>
+            <span className="count-badge" title="Readings in the last 30 minutes / all saved">{recentAudit.length} recent · {audit.length} saved</span>
             {audit.length > 0 && (
               <button
                 className="link-btn"
@@ -120,21 +126,24 @@ export function SidePanel() {
             )}
           </span>
         </header>
-        {audit.length ? audit.slice(0, 5).map((a) => {
+        {recentAudit.length ? recentAudit.slice(0, 5).map((a) => {
           const url = audioClips.get(a.id);
           return (
             <div key={a.id} className="audit-item">
-              <div className="audit-top"><span className="mono">{a.at.slice(11, 19)}</span><span>{a.record}</span></div>
+              <div className="audit-top"><span className="mono">{new Date(a.at).toTimeString().slice(0, 8)}</span><span>{a.record}</span></div>
               <div className="hash" title={a.hash}>{a.hashSource} sha256: {a.hash.slice(0, 16)}…</div>
               {url && <button className="link-btn" onClick={() => void new Audio(url).play()} aria-label="Play recorded audio"><PlayIcon /> Play clip</button>}
             </div>
           );
         }) : <p className="empty">Every logged reading gets a timestamp and a hash of the spoken audio: proof it was measured at the machine, not filled in at 5:30 PM.</p>}
+        {olderAudit > 0 && (
+          <p className="audit-note">{olderAudit} older {olderAudit === 1 ? 'entry is' : 'entries are'} hidden here but still saved, and included in the .xlsx export (Audit trail sheet).</p>
+        )}
       </section>
 
       <section className="card">
         <header className="card-head">
-          <span className="card-title"><WaveIcon /> Recent speech (exactly as heard)</span>
+          <span className="card-title" title="Entries disappear after 10 minutes"><WaveIcon /> Recent speech · last 10 min</span>
           {speechLog.length > 0 && <button className="link-btn" onClick={clearSpeechLog}>Clear</button>}
         </header>
         {speechLog.length ? speechLog.slice(0, 6).map((e, i) => (
