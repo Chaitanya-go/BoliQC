@@ -79,7 +79,7 @@ export function DimensionsEditor({ onClose }: { onClose: () => void }) {
               {rows.map((r, i) => (
                 <tr key={i}>
                   <td><input aria-label="Name" value={r.label} placeholder="e.g. Keyway" onChange={(e) => edit(i, { label: e.target.value })} /></td>
-                  <td><input aria-label="Other words" value={r.words} placeholder="key way, chabi" onChange={(e) => edit(i, { words: e.target.value })} /></td>
+                  <td><input aria-label="Other words" value={r.words} placeholder={r.label ? 'optional' : 'e.g. key way, chabi'} onChange={(e) => edit(i, { words: e.target.value })} /></td>
                   <td><input aria-label="Nominal" className="num" inputMode="decimal" value={r.nominal} placeholder="—" onChange={(e) => edit(i, { nominal: e.target.value })} /></td>
                   <td><input aria-label="Tolerance" className="num" inputMode="decimal" value={r.tol} placeholder="—" onChange={(e) => edit(i, { tol: e.target.value })} /></td>
                   <td><input aria-label="Unit" className="unit" value={r.unit} onChange={(e) => edit(i, { unit: e.target.value })} /></td>
