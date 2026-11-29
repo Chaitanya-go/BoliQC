@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Voice-first QC copilot for Indian MSME machine shops: speak Hinglish inspection readings, get clean English spreadsheet rows.",
   "type": "module",
+  "engines": { "node": ">=20" },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
