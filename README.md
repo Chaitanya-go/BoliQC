@@ -1,18 +1,20 @@
 # BoliQC: voice-first quality inspection for Indian machine shops
 
+[![Check](https://github.com/Chaitanya-go/BoliQC/actions/workflows/check.yml/badge.svg)](https://github.com/Chaitanya-go/BoliQC/actions/workflows/check.yml)
+
 **Scaler × Wispr Flow: India Runs on Voice Hackathon 2026 · Theme: Livelihoods and small business**
 
 A QC patrol inspector holds a micrometer in oily hands beside a running CNC machine and says, in Hinglish:
 
 > "Machine teen, batch 409, part number six, bore diameter 42 point 08 — **nahi ruko**, 42 point 03, pass hai"
 
-BoliQC drops the retracted 42.08, checks 42.03 against the drawing spec, and types a clean English row into the inspection sheet at the cursor: `CNC-03 | B409 | 6 | Bore Ø | 42.00 ±0.05 | 42.03 | +0.03 | PASS`. It plays a short chime and logs a timestamp plus a SHA-256 hash of the spoken audio. No typing, no new app, and no readings faked from memory at 5:30 PM.
+BoliQC drops the retracted 42.08, records the inspector's own "pass", cross-checks 42.03 against the drawing spec, and types a clean English row into the inspection sheet at the cursor: `CNC-03 | B409 | 6 | Bore Ø | 42.00 ±0.05 mm | 42.03 | +0.03 | PASS`. It plays a short chime and logs a timestamp plus a SHA-256 hash of the spoken audio. No typing, no new app, and no readings faked from memory at 5:30 PM.
 
 ## Run it
 
 ```bash
-git clone <this repo>
-cd boliqc
+git clone https://github.com/Chaitanya-go/BoliQC.git
+cd BoliQC
 docker compose up
 ```
 
@@ -56,7 +58,7 @@ Demo buttons ──────────────────────�
    · audit log (timestamp + SHA-256 of the audio clip) · .xlsx / TSV export
 ```
 
-**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 36 unit tests (`src/engine/engine.test.ts`).
+**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 68 unit tests (`src/engine/engine.test.ts`, `src/sheet/export.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". Every push runs those tests plus `docker compose up` on GitHub (badge above).
 
 **Feedback is silent by default.** A soft chime means logged, a double beep means out of tolerance, silence means chatter was ignored. The app speaks only one short question, and only when a reading can't be trusted. The mic is muted while it speaks so it never logs its own voice.
 
