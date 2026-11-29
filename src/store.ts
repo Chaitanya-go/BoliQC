@@ -81,8 +81,11 @@ interface State {
   sheetsLink: { installed: boolean; lastDelivered?: boolean; lastAt?: number };
   /** Light by default: easier to read under bright shop lighting. "auto" follows the computer's setting. */
   theme: 'light' | 'dark' | 'auto';
+  /** Spoken questions ("Reading confirm karo…"). Off = question tone + on-screen text only. */
+  voicePrompts: boolean;
 
   setTheme: (t: State['theme']) => void;
+  setVoicePrompts: (on: boolean) => void;
 
   setListenState: (s: State['listenState']) => void;
   setSheetsLink: (s: State['sheetsLink']) => void;
@@ -187,8 +190,10 @@ export const useStore = create<State>()(
         listenState: 'idle',
         sheetsLink: { installed: false },
         theme: 'light',
+        voicePrompts: true,
 
         setTheme: (theme) => set({ theme }),
+        setVoicePrompts: (voicePrompts) => set({ voicePrompts }),
         setListenState: (listenState) => set({ listenState }),
         setSheetsLink: (sheetsLink) => set({ sheetsLink }),
         setTemplate: (id) => set((s) => {
@@ -260,7 +265,7 @@ export const useStore = create<State>()(
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
         templateId: s.templateId, sheets: s.sheets, columns: s.columns, cursor: s.cursor, view: s.view, lang: s.lang,
-        ctx: s.ctx, alerts: s.alerts, audit: s.audit, savedAt: s.savedAt, speechLog: s.speechLog, heard: s.heard, theme: s.theme,
+        ctx: s.ctx, alerts: s.alerts, audit: s.audit, savedAt: s.savedAt, speechLog: s.speechLog, heard: s.heard, theme: s.theme, voicePrompts: s.voicePrompts,
       }),
     },
   ),

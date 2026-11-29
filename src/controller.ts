@@ -14,7 +14,9 @@ export const audioClips = new Map<string, string>(); // auditId -> object URL (t
 let muteMic: (m: boolean) => void = () => {};
 export function bindMicMute(fn: (m: boolean) => void) { muteMic = fn; }
 
+/** Speak a question only if the inspector wants spoken prompts and an Indian voice exists. */
 function say(text: string) {
+  if (!useStore.getState().voicePrompts) return;
   speak(text, () => muteMic(true), () => muteMic(false));
 }
 

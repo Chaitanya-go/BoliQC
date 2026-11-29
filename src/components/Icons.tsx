@@ -30,4 +30,6 @@ export const ShieldIcon = ({ size = 14 }: P) => (<svg {...base} width={size} hei
 export const AlertIcon = ({ size = 14 }: P) => (<svg {...base} width={size} height={size}><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18h.01" /></svg>);
 export const WaveIcon = ({ size = 14 }: P) => (<svg {...base} width={size} height={size}><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2" /></svg>);
 export const LinkIcon = ({ size = 14 }: P) => (<svg {...base} width={size} height={size}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>);
+export const SpeakerIcon = ({ size = 14 }: P) => (<svg {...base} width={size} height={size}><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" /></svg>);
+export const SpeakerOffIcon = ({ size = 14 }: P) => (<svg {...base} width={size} height={size}><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9l5 6M22 9l-5 6" /></svg>);
 export const KeyboardIcon = ({ size = 14 }: P) => (<svg {...base} width={size} height={size}><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg>);

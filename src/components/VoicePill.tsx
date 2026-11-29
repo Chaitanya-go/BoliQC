@@ -4,7 +4,8 @@ import { bindMicMute, handleUtterance } from '../controller';
 import { SpeechInput, speechSupported, type ListenState } from '../voice/speech';
 import { AudioClipRecorder } from '../voice/recorder';
 import { HeardLine } from './SidePanel';
-import { ChevronUpIcon, LockIcon, MicIcon, StopIcon, UnlockIcon } from './Icons';
+import { ChevronUpIcon, LockIcon, MicIcon, SpeakerIcon, SpeakerOffIcon, StopIcon, UnlockIcon } from './Icons';
+import { pickVoice } from '../voice/feedback';
 
 const LOCK_DISTANCE = 60; // px to slide up before the mic locks (like a WhatsApp voice note)
 
@@ -18,6 +19,18 @@ export function VoicePill() {
   const lang = useStore((s) => s.lang);
   const heard = useStore((s) => s.heard);
   const pending = useStore((s) => s.pending);
+  const voicePrompts = useStore((s) => s.voicePrompts);
+  const setVoicePrompts = useStore.getState().setVoicePrompts;
+  // the browser's voice list arrives late: look again when it changes
+  const [voiceInfo, setVoiceInfo] = useState<string | null>(null);
+  useEffect(() => {
+    const update = () => { const p = pickVoice(); setVoiceInfo(p ? `${p.voice.name}${p.hindi ? ', Hindi' : ', Indian English'}` : null); };
+    update();
+    if (typeof speechSynthesis === 'undefined') return;
+    speechSynthesis.addEventListener?.('voiceschanged', update);
+    const t = setTimeout(update, 1500);
+    return () => { speechSynthesis.removeEventListener?.('voiceschanged', update); clearTimeout(t); };
+  }, []);
   const [state, setState] = useState<ListenState>('idle');
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -138,6 +151,21 @@ export function VoicePill() {
           onClick={() => (state === 'locked' ? stop() : state === 'hold' ? lock() : begin('locked'))}
         >
           {state === 'locked' ? <LockIcon size={14} /> : <UnlockIcon size={14} />} {state === 'locked' ? 'Locked' : 'Lock'}
+        </button>
+        <button
+          className={`speak-btn ${voicePrompts ? 'on' : ''}`}
+          aria-label={voicePrompts ? 'Spoken questions on. Click to turn off' : 'Spoken questions off. Click to turn on'}
+          aria-pressed={voicePrompts}
+          title={
+            !voicePrompts
+              ? 'Spoken questions are off: you get a soft tone and the question on screen'
+              : voiceInfo
+                ? `Spoken questions on (${voiceInfo}). Click to turn off`
+                : 'No Indian voice installed on this computer: questions stay silent (tone + on-screen text). In Chrome, "Google हिन्दी" is usually available.'
+          }
+          onClick={() => setVoicePrompts(!voicePrompts)}
+        >
+          {voicePrompts && voiceInfo ? <SpeakerIcon /> : <SpeakerOffIcon />}
         </button>
         <div className="pill-text">
           <span className="pill-state">{error ?? stateText}</span>
