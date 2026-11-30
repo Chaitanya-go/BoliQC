@@ -81,18 +81,45 @@ function factoryWords(): Set<string> {
   return ownWords;
 }
 
+/** "chaabi" / "chabbi" -> "chabi": doubled letters are the commonest spelling difference in romanised Hindi. */
+const collapse = (w: string) => w.replace(/(.)\1+/g, '$1');
+
+/**
+ * A factory's own word, spelt a little differently from how it was typed in the Dimensions editor
+ * ("chabi" heard, "chaabi" typed): use the factory's spelling. Same letters without doubles, or one
+ * letter off for longer words; only when exactly one factory word fits.
+ */
+function ownSpelling(w: string, own: Set<string>): string | undefined {
+  if (own.has(w) || /\d/.test(w) || NUMBER_WORDS[w] !== undefined || NEVER_FUZZ.has(w)) return undefined;
+  const hits = [...own].filter((o) => o.length >= 4 && (collapse(o) === collapse(w) || (o.length >= 5 && w.length >= 5 && withinOneEdit(o, w))));
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
+/** Heard instead of "batch" when a number follows: "machine 5 bag 412", "machine 3 bad 409". */
+const BATCH_BEFORE_NUMBER = new Set(['bag', 'bags', 'bad', 'back', 'batches']);
+
 export function fixMishearings(cleaned: string): string {
   let words = cleaned.split(' ').filter(Boolean);
   if (!words.length) return cleaned;
   const own = factoryWords();
+  const startsWithDigit = (w: string | undefined) => /^\d/.test(w ?? '');
 
-  // 1. word-level fixes
+  // 1. word-level fixes (the factory's own words first, then known mishearings)
+  words = words.map((w) => ownSpelling(w, own) ?? w);
   words = words.map((w) => (FUZZY_TARGETS.includes(w) || own.has(w) ? w : MISHEARINGS[w] ?? fuzzy(w) ?? w));
   // "with 20.5" is almost always "width 20.5"
-  words = words.map((w, i) => (w === 'with' && /^\d/.test(words[i + 1] ?? '') ? 'width' : w));
+  words = words.map((w, i) => (w === 'with' && startsWithDigit(words[i + 1]) ? 'width' : w));
+  // "bag 412" / "bad 409" -> "batch 412"
+  words = words.map((w, i) => (BATCH_BEFORE_NUMBER.has(w) && startsWithDigit(words[i + 1]) ? 'batch' : w));
+  // "120.18 working" -> "120.18 rework" (only right after a number, so "machine is working" stays)
+  words = words.map((w, i) => (w === 'working' && i > 0 && startsWithDigit(words[i - 1]) ? 'rework' : w));
 
   // 2. "machine tree" -> "machine 3"
   words = words.map((w, i) => (i > 0 && ID_KEYWORDS.has(words[i - 1]) && NUMBER_SOUNDALIKES[w] ? NUMBER_SOUNDALIKES[w] : w));
+  // "machine se bore 42.02" -> machine 6, but only in a sentence with a reading:
+  // "machine se awaaz aa rahi hai" (Hindi "from the machine") must not change the machine.
+  const hasReading = words.some((w) => /^\d+\.\d+$/.test(w));
+  words = words.map((w, i) => ((w === 'se' || w === 'say') && hasReading && i > 0 && words[i - 1] === 'machine' ? '6' : w));
 
   // 3. spelled-out digits: "batch 4 0 9" -> "batch 409" (after an ID word, or any run of 3+)
   const out: string[] = [];
