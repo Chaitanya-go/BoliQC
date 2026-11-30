@@ -115,13 +115,13 @@ Demo buttons ──────────────────────�
    · audit log (timestamp + SHA-256 of the audio clip) · .xlsx / TSV export
 ```
 
-**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 132 unit tests (in `src/engine/`, `src/voice/` and `src/sheet/`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair. Every push runs those tests plus `docker compose up` on GitHub (badge above).
+**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 135 unit tests (in `src/engine/`, `src/voice/`, `src/sheet/` and `src/controller.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair. Every push runs those tests plus `docker compose up` on GitHub (badge above).
 
 **Feedback is silent by default.** A soft chime means logged, a double beep means out of tolerance, silence means chatter was ignored. The app speaks only one short question, and only when a reading can't be trusted. The mic is muted while it speaks so it never logs its own voice.
 
 ## Tests
 
-132 automated tests run with `npm test` (Vitest), on every push (GitHub Actions) and inside every Docker build.
+135 automated tests run with `npm test` (Vitest), on every push (GitHub Actions) and inside every Docker build.
 
 | File | Tests | What it checks |
 |---|---|---|
@@ -133,6 +133,7 @@ Demo buttons ──────────────────────�
 | `src/voice/feedback.test.ts` | 8 | **Spoken question.** Picks an Indian voice (Google Hindi first, then Windows Hindi, then Indian English), never a US/UK one, and words the prompts in Devanagari for a Hindi voice |
 | `src/voice/speech.test.ts` | 6 | **Device support.** Desktop Chrome, Android, iPhone, the WhatsApp in-app browser, Brave / Opera and Firefox each get the right behaviour or message |
 | `src/sheet/export.test.ts` | 2 | **Export.** TSV follows the edited columns; the .xlsx is read back to check numbers and colours survive |
+| `src/controller.test.ts` | 3 | **Confirmation question.** Chatter while "confirm karo" is open keeps the held reading; "haan" then logs it, "nahi" or a new reading drops it |
 
 The GitHub Actions workflow (`.github/workflows/check.yml`) also type-checks and builds the app, then starts it with `docker compose up` (with no `.env` file) and checks that the page and its assets are served.
 

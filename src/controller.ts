@@ -184,7 +184,15 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
       log('CANCELLED', 'Reading discarded');
       return;
     }
-    // not an answer: treat it as a fresh reading and drop the open question
+    // chatter ("chai le aao") is not an answer: keep the held reading and the question open
+    const probe = parseUtterance(text, s.templateId, patrolContext(), s.draft);
+    if (probe.result.status === 'IGNORED') {
+      s.setHeard({ display: probe.extraction.display, status: 'IGNORED', message: `Ignored. Still waiting: ${s.pending.result.prompt ?? s.pending.result.message}`, ms: probe.ms });
+      log('IGNORED', 'Chatter ignored; confirmation still open');
+      playEarcon('ignored');
+      return;
+    }
+    // a new reading instead of an answer: treat it as a fresh reading and drop the open question
     s.removeRow(s.pending.rowId);
     s.setPending(null);
   }
