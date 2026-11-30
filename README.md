@@ -37,6 +37,56 @@ Without Docker: `npm install` then `npm run dev` (Node 20+). Run the tests with 
 
 The demo phrases cover: a normal reading · a self-correction · out of spec (rework + shift-lead alert) · an impossible reading of 420.3 (blocked, with *"Reading confirm karo — 42.03 hai kya?"*; answer "haan") · coworker chatter (ignored) · Devanagari input · a visual defect (PDI/IQC templates).
 
+## Features
+
+Everything below works today in the live demo.
+
+**Capture**
+- Hold to talk (mic button or spacebar); slide up, or press **L**, to lock the mic for a hands-free patrol
+- Speech in Hinglish, Indian English or Hindi (en-IN / hi-IN recognition), and Devanagari text
+- A sentence split by a short pause is joined back together; the pill shows live what the mic is hearing
+- The same engine takes demo phrases and typed text ("Or type what you'd say")
+- The mic is muted while the app speaks, so it never logs its own voice
+
+**Understand**
+- Numbers in Hindi and English words, digit by digit, or as digits: "char sau nau" → 409, "bayalis point zero teen" → 42.03
+- Self-correction: "nahi / ruko / galat / sorry" drops the last value and takes the next one
+- Mishearing repair for what Chrome gets wrong on a shop floor ("board" → bore, "fell" → fail, "batch 4 0 9" → 409), and it checks the recogniser's other guesses for the one that makes a valid reading
+- Chatter is ignored: "chai peene chalein kya", "5 minute", "100 rupaye" are never taken as readings
+- Patrol memory: machine, lot and part carry over between sentences; moving to a different machine asks for its lot instead of reusing the old one
+
+**Decide and check**
+- Status is what the inspector said (PASS / REWORK / FAIL); the drawing spec only cross-checks it, and a disagreement is flagged, never silently overruled
+- No result said → the spec fills it in, marked "(auto)"; no spec → left blank for the inspector
+- Oversize and undersize are judged per feature: an undersize bore can be reworked, an oversize bore is scrap (and the other way round for an OD)
+- Impossible values (420.3 on a 42 mm bore) are held back with one short question and a suggested value; "haan" accepts it, saying the right number replaces it, "nahi" discards it
+- Only what is missing is asked for, in one short Hinglish question (for example the lot number)
+
+**Your factory's own checks**
+- **Dimensions editor**: each shop adds what it measures, the words its inspectors use ("chabi" for keyway) and the nominal ± tolerance, once; it is kept for every later shift
+- Any name works, even an unlisted one: whatever is said right before the number becomes the dimension ("PCD 80.1 ok" → PCD)
+- Factory words match however Chrome spells them ("chaabi" typed in the editor, "chabi" heard)
+- Three templates: In-process CNC patrol (hourly checks beside running machines), Final visual PDI (visual defects and key dimensions) and Incoming IQC (raw-material bar checks)
+
+**Records and proof**
+- An editable sheet: edit any cell, add, delete and rename rows and columns; it is auto-saved in the browser
+- Custom columns are filled by voice too: a column named "Operator" picks up "operator Suresh"
+- Every reading gets a timestamp and a SHA-256 hash of the spoken audio (audit sidecar)
+- A speech log of the last 10 minutes shows what was heard and what happened to it
+- Export to a real **.xlsx** (colours plus an audit sheet) or **Copy for Sheets**; a proof-of-concept Chrome extension types rows into an open Google Sheet
+
+**Alerts and views**
+- Shift-lead alerts for out-of-tolerance readings ("Tool offset check karo"), with **Copy for WhatsApp**
+- Tool-wear (drift) warning when three readings on the same machine and dimension creep the same way past half the tolerance ("+0.01 → +0.02 → +0.04, insert check karo")
+- **Patrol mode**: the last reading in huge digits, colour = verdict, with the trend for that machine
+- Silent by default: a soft chime = logged, a double beep = out of tolerance, silence = ignored; the one spoken question uses an Indian voice (Hindi prompts in Devanagari) or stays silent, never a US/UK voice
+- Light, dark and auto themes
+
+**Works on the devices shops have**
+- Chrome and Edge on laptops, desktops and Android phones
+- Fixes for "mic shows active but hears nothing": the audio recorder starts only after speech recognition has the mic, never on phones, and the mic restarts itself after silence
+- Clear messages for browsers that can't do live speech: the WhatsApp in-app browser, Brave, Opera, Firefox
+
 ## How it works
 
 ```
@@ -67,13 +117,30 @@ Demo buttons ──────────────────────�
 
 **Feedback is silent by default.** A soft chime means logged, a double beep means out of tolerance, silence means chatter was ignored. The app speaks only one short question, and only when a reading can't be trusted. The mic is muted while it speaks so it never logs its own voice.
 
+## Tests
+
+132 automated tests run with `npm test` (Vitest), on every push (GitHub Actions) and inside every Docker build.
+
+| File | Tests | What it checks |
+|---|---|---|
+| `src/engine/engine.test.ts` | 66 | **Parser unit tests.** Spoken numbers (English, Hindi, Devanagari, digit by digit, "42 point 03"), slot filling, self-correction, chatter, the validator's PASS / REWORK / FAIL logic and spec cross-check, impossible values, missing-lot questions, patrol memory, and a speed check (well under 1 ms per sentence) |
+| `src/engine/mishear.test.ts` | 28 | **Mishearing repair.** Common Chrome mishearings still log the right row; the repairs stay narrow (everyday words are never changed); the recogniser's alternative guesses are tried in order |
+| `src/engine/factory.test.ts` | 14 | **Factory dimensions.** Any dimension name works; a shop's own words and specs from the Dimensions editor are used; a new machine never reuses the old lot |
+| `src/engine/recording.test.ts` | 7 | **Regression tests from a real recording.** Sentences Chrome actually misheard during a demo recording, each pinned so it can't come back |
+| `src/engine/mishear.benchmark.test.ts` | 1 | **Benchmark.** 62 realistic Chrome transcripts of one reading: 58 are logged correctly in one go (30 before the mishearing repair); the 4 that aren't are listed with the reason |
+| `src/voice/feedback.test.ts` | 8 | **Spoken question.** Picks an Indian voice (Google Hindi first, then Windows Hindi, then Indian English), never a US/UK one, and words the prompts in Devanagari for a Hindi voice |
+| `src/voice/speech.test.ts` | 6 | **Device support.** Desktop Chrome, Android, iPhone, the WhatsApp in-app browser, Brave / Opera and Firefox each get the right behaviour or message |
+| `src/sheet/export.test.ts` | 2 | **Export.** TSV follows the edited columns; the .xlsx is read back to check numbers and colours survive |
+
+The GitHub Actions workflow (`.github/workflows/check.yml`) also type-checks and builds the app, then starts it with `docker compose up` (with no `.env` file) and checks that the page and its assets are served.
+
 ## Project layout
 
 ```
 src/engine/      parser (normalizer, mishear, slotFiller, validator, templates, vocabulary) + tests
 src/voice/       speech recognition wrapper, audio recorder + hashing, earcons / spoken prompt
 src/sheet/       .xlsx and TSV export + tests
-src/components/  TopBar, Grid, DimensionsEditor, SidePanel, PatrolView, VoicePill (drag-to-lock), DemoBar
+src/components/  TopBar, ContextBar, Grid, DimensionsEditor, SidePanel, PatrolView, VoicePill (drag-to-lock), DemoBar, ErrorBoundary
 src/controller.ts  one handler for every utterance (mic and demo buttons use the same path)
 src/sheetsLink.ts  hands each logged row to the optional Chrome extension
 chrome-extension/  proof of concept: sends voice-logged rows into an open Google Sheet (see its README)
