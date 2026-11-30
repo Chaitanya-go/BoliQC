@@ -6,6 +6,8 @@
 
 **Live demo: https://boli-qc.vercel.app** (open in Chrome or Edge; no sign-in, no keys)
 
+**Demo video (2:53): https://youtu.be/ctDocAF6nz8**
+
 A QC patrol inspector holds a micrometer in oily hands beside a running CNC machine and says, in Hinglish:
 
 > "Machine teen, batch 409, part number six, bore diameter 42 point 08 — **nahi ruko**, 42 point 03, pass hai"
