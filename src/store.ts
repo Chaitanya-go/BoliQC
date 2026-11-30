@@ -252,7 +252,12 @@ export const useStore = create<State>()(
         },
         replaceRow: (rowId, rec) =>
           updateRows((rows) => rows.map((r) => (r.id === rowId ? { ...r, cells: { ...r.cells, ...recordToCells(rec, false, r.cells.inspector ?? '') }, injectedAt: Date.now() } : r))),
-        removeRow: (rowId) => updateRows((rows) => rows.map((r) => (r.id === rowId ? blankRow() : r))),
+        removeRow: (rowId) => {
+          // a discarded provisional row is freed, and the voice cursor goes back to it so no gap is left
+          const idx = (get().sheets[get().templateId] ?? []).findIndex((r) => r.id === rowId);
+          updateRows((rows) => rows.map((r) => (r.id === rowId ? blankRow() : r)));
+          if (idx !== -1 && idx < get().cursor) set({ cursor: idx });
+        },
 
         setHeard: (heard) => set({ heard }),
         logSpeech: (e) => set((s) => ({ speechLog: [{ ...e, at: new Date().toTimeString().slice(0, 8), ts: Date.now() }, ...s.speechLog].slice(0, 25) })),
