@@ -14,8 +14,11 @@ export type ListenState = 'idle' | 'hold' | 'locked';
 
 export interface SpeechCallbacks {
   onInterim: (text: string) => void;
-  /** text = the browser's best guess; alternatives = other full-sentence guesses, best first. */
-  onFinal: (text: string, alternatives: string[]) => void;
+  /**
+   * text = the engine's best guess; alternatives = other full-sentence guesses, best first (Chrome only);
+   * clip = the audio of that line when the engine recorded it itself (Sarvam), used as the audit proof.
+   */
+  onFinal: (text: string, alternatives: string[], clip?: Blob) => void;
   onState: (s: ListenState) => void;
   onError: (msg: string) => void;
   /** The browser started / stopped hearing sound that looks like speech. */
@@ -24,6 +27,20 @@ export interface SpeechCallbacks {
   onAudioStart?: () => void;
   /** Mic is open but recognition has heard no sound for a while. */
   onSilent?: () => void;
+  /** The engine can't work right now (no key, server down, offline): switch to the other one. */
+  onUnavailable?: (message: string) => void;
+}
+
+/** What the voice pill drives: the Chrome engine (SpeechInput) and the Sarvam engine (SarvamInput). */
+export interface VoiceInput {
+  readonly current: ListenState;
+  lang: string;
+  start(mode: 'hold' | 'locked'): void;
+  lock(): void;
+  release(): void;
+  stop(): void;
+  restart(): void;
+  setMuted(m: boolean, prompt?: string): void;
 }
 
 /** Silence after the last word before a hands-free sentence is sent. */
@@ -31,6 +48,21 @@ export const PAUSE_MS = 1300;
 
 /** No speech for this long after the mic opened = the browser is probably not getting audio. */
 export const SILENCE_HINT_MS = 7000;
+/**
+ * Hands-free in noise: Chrome keeps showing the words but never closes the sentence, because the
+ * background noise never lets it hear the end. If the live text hasn't changed for this long, take it
+ * as said and open a fresh session (what pressing Stop and Lock again did by hand).
+ */
+export const STALL_MS = 2000;
+/** The app's own question can still arrive as text this long after it stopped speaking. */
+const ECHO_TAIL_MS = 2000;
+
+/** Is this piece of text just the app's own spoken question coming back through the mic? */
+export function isEcho(text: string, prompt: Set<string>): boolean {
+  const words = text.toLowerCase().replace(/[^\p{L}\p{N}\s.]/gu, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length || !prompt.size) return false;
+  return words.filter((w) => prompt.has(w)).length / words.length >= 0.6;
+}
 
 export function speechSupported(): boolean {
   return typeof window !== 'undefined' && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
@@ -75,10 +107,13 @@ export function speechBrowserIssue(d: DeviceInfo = deviceInfo(), supported = spe
   return null;
 }
 
-export class SpeechInput {
+export class SpeechInput implements VoiceInput {
   private rec: SR | null = null;
   private state: ListenState = 'idle';
   private muted = false;
+  private echo = new Set<string>();
+  private echoUntil = 0;
+  private stallTimer: ReturnType<typeof setTimeout> | undefined;
   private buffer = '';
   /** alternatives for each final piece in the buffer (index 0 = the browser's pick) */
   private pieces: string[][] = [];
@@ -92,8 +127,26 @@ export class SpeechInput {
 
   get current(): ListenState { return this.state; }
 
-  /** Ignore results while the app itself is speaking, so it never logs its own voice. */
-  setMuted(m: boolean) { this.muted = m; }
+  /**
+   * While the app itself is speaking, drop what is just its own question coming back through the mic,
+   * but keep the inspector's words: Chrome often closes a sentence said before the question
+   * only while the question is playing.
+   */
+  setMuted(m: boolean, prompt?: string) {
+    this.muted = m;
+    if (m && prompt) this.echo = new Set(prompt.toLowerCase().replace(/[^\p{L}\p{N}\s.]/gu, ' ').split(/\s+/).filter(Boolean));
+    if (!m) this.echoUntil = Date.now() + ECHO_TAIL_MS;
+  }
+
+  /** The live text sat unchanged with no end of sentence: send it, and start listening afresh. */
+  private stalled(text: string) {
+    if (this.state !== 'locked' || !text) return;
+    this.buffer = `${this.buffer} ${text}`.trim();
+    this.pieces.push([text]);
+    this.flush();
+    this.cb.onInterim('');
+    this.restart(); // drop Chrome's open sentence so the same words don't come back as a final later
+  }
 
   start(mode: 'hold' | 'locked') {
     const issue = speechBrowserIssue(this.device);
@@ -132,6 +185,7 @@ export class SpeechInput {
   /** Stop hands-free: send anything already heard, then stop. */
   stop() {
     clearTimeout(this.silenceTimer);
+    clearTimeout(this.stallTimer);
     this.cb.onHearing?.(false);
     this.flush();
     this.setState('idle');
@@ -177,13 +231,16 @@ export class SpeechInput {
     rec.onspeechend = () => { if (this.rec === rec) this.cb.onHearing?.(false); };
 
     rec.onresult = (e: any) => {
-      if (this.rec !== rec || this.muted) return;
+      if (this.rec !== rec) return;
+      const echoing = this.muted || Date.now() < this.echoUntil;
       this.heardAnything = true;
       clearTimeout(this.silenceTimer);
+      clearTimeout(this.stallTimer);
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
         const text = r[0].transcript.trim();
+        if (echoing && isEcho(text, this.echo)) continue; // the app hearing its own question
         if (r.isFinal) {
           this.buffer = `${this.buffer} ${text}`.trim();
           const alts: string[] = [];
@@ -194,7 +251,9 @@ export class SpeechInput {
       }
       // still talking (or just finished a piece): wait for a real pause before sending
       if (this.state === 'locked' && this.buffer) this.scheduleFlush();
-      this.cb.onInterim(`${this.buffer} ${interim}`.trim());
+      const live = interim.trim();
+      if (this.state === 'locked' && live) this.stallTimer = setTimeout(() => { if (this.rec === rec) this.stalled(live); }, STALL_MS);
+      if (!this.muted) this.cb.onInterim(`${this.buffer} ${interim}`.trim());
     };
 
     rec.onerror = (e: any) => {

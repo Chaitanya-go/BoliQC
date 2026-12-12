@@ -59,6 +59,12 @@ export const AUDIT_PANEL_WINDOW_MS = 30 * 60 * 1000;
 
 export interface Pending { result: InspectionResult; rowId: string }
 
+export interface SarvamUsage { day: string; seconds: number; lines: number }
+/** Local date, YYYY-MM-DD. */
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** Sarvam's published rate is ₹30 per hour of audio; GST (18 %) on top. An estimate: the Sarvam dashboard is the bill. */
+export const SARVAM_RUPEES_PER_MIN = (30 / 60) * 1.18;
+
 export interface PatrolContext extends Context { inspector?: string }
 
 type View = 'desk' | 'patrol';
@@ -70,6 +76,14 @@ interface State {
   cursor: number;
   view: View;
   lang: 'en-IN' | 'hi-IN';
+  /** Speech engine the inspector picked. Sarvam needs the server's key; Chrome is the fallback. */
+  engine: 'sarvam' | 'chrome';
+  /** Does this server have a Sarvam key? null = not checked yet. Not saved. */
+  sttReady: boolean | null;
+  /** Sarvam failed during this session, so Chrome is standing in. Not saved. */
+  sttFallback: string | null;
+  /** Audio sent to Sarvam today (what it bills on). Resets at midnight. */
+  sarvamUsage: SarvamUsage;
   ctx: PatrolContext;
   draft: Draft | null;
   alerts: Alert[];
@@ -97,6 +111,10 @@ interface State {
   setTemplate: (id: string) => void;
   setView: (v: View) => void;
   setLang: (l: State['lang']) => void;
+  setEngine: (e: State['engine']) => void;
+  setSttReady: (ready: boolean) => void;
+  setSttFallback: (reason: string | null) => void;
+  addSarvamUsage: (seconds: number) => void;
   setCursor: (i: number) => void;
   setCtx: (patch: Partial<PatrolContext>) => void;
   setDraft: (d: Draft | null) => void;
@@ -105,6 +123,8 @@ interface State {
   deleteRow: () => void;
   clearSheet: () => void;
   addColumn: (afterId?: string) => void;
+  /** Put a column at a new position (index in the list without it). Exports follow the new order. */
+  moveColumn: (id: string, to: number) => void;
   renameColumn: (id: string, label: string) => void;
   deleteColumn: (id: string) => void;
   resetColumns: () => void;
@@ -183,6 +203,10 @@ export const useStore = create<State>()(
         cursor: 0,
         view: 'desk',
         lang: 'en-IN',
+        engine: 'sarvam',
+        sttReady: null,
+        sttFallback: null,
+        sarvamUsage: { day: today(), seconds: 0, lines: 0 },
         ctx: {},
         draft: null,
         alerts: [],
@@ -215,6 +239,14 @@ export const useStore = create<State>()(
         }),
         setView: (view) => set({ view }),
         setLang: (lang) => set({ lang }),
+        // picking an engine again also clears a fallback, so Sarvam is retried
+        setEngine: (engine) => set({ engine, sttFallback: null }),
+        setSttReady: (sttReady) => set({ sttReady }),
+        setSttFallback: (sttFallback) => set({ sttFallback }),
+        addSarvamUsage: (seconds) => set((st) => {
+          const u = st.sarvamUsage.day === today() ? st.sarvamUsage : { day: today(), seconds: 0, lines: 0 };
+          return { sarvamUsage: { day: u.day, seconds: u.seconds + seconds, lines: u.lines + 1 } };
+        }),
         setCursor: (cursor) => set({ cursor }),
         setCtx: (patch) => set((s) => ({ ctx: { ...s.ctx, ...patch }, savedAt: Date.now() })),
         setDraft: (draft) => set({ draft }),
@@ -234,6 +266,14 @@ export const useStore = create<State>()(
           const at = afterId ? cols.findIndex((c) => c.id === afterId) + 1 : cols.length;
           const out = [...cols];
           out.splice(at || cols.length, 0, col);
+          return out;
+        }),
+        moveColumn: (id, to) => updateCols((cols) => {
+          const from = cols.findIndex((c) => c.id === id);
+          if (from === -1) return cols;
+          const out = [...cols];
+          const [col] = out.splice(from, 1);
+          out.splice(Math.max(0, Math.min(to, out.length)), 0, col);
           return out;
         }),
         renameColumn: (id, label) => updateCols((cols) => cols.map((c) => (c.id === id ? { ...c, label } : c))),
@@ -279,7 +319,7 @@ export const useStore = create<State>()(
       name: 'boliqc-v2',
       storage: createJSONStorage(() => safeStorage),
       partialize: (s) => ({
-        templateId: s.templateId, sheets: s.sheets, columns: s.columns, cursor: s.cursor, view: s.view, lang: s.lang,
+        templateId: s.templateId, sheets: s.sheets, columns: s.columns, cursor: s.cursor, view: s.view, lang: s.lang, engine: s.engine, sarvamUsage: s.sarvamUsage,
         ctx: s.ctx, alerts: s.alerts, audit: s.audit, savedAt: s.savedAt, speechLog: s.speechLog, heard: s.heard, theme: s.theme, voicePrompts: s.voicePrompts, dims: s.dims,
       }),
     },

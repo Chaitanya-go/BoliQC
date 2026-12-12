@@ -24,7 +24,11 @@ export function TopBar() {
   const listen = useStore((s) => s.listenState);
   const link = useStore((s) => s.sheetsLink);
   const theme = useStore((s) => s.theme);
-  const { setTemplate, setView, setLang, setTheme } = useStore.getState();
+  const engine = useStore((s) => s.engine);
+  const sttReady = useStore((s) => s.sttReady);
+  const sttFallback = useStore((s) => s.sttFallback);
+  const { setTemplate, setView, setLang, setTheme, setEngine } = useStore.getState();
+  const sarvamOn = engine === 'sarvam' && sttReady === true && !sttFallback;
   const rows = useMemo(() => padded(sheet), [sheet]);
   const columns = currentColumns({ columns: colState, templateId });
   useStore((s) => s.dims); // spec summary follows the Dimensions editor
@@ -59,10 +63,24 @@ export function TopBar() {
         <button className={view === 'desk' ? 'on' : ''} onClick={() => setView('desk')}><TableIcon /> Desk view</button>
         <button className={view === 'patrol' ? 'on' : ''} onClick={() => setView('patrol')}><MonitorIcon /> Patrol mode</button>
       </div>
-      <div className="seg" role="group" aria-label="Speech language">
-        <button className={lang === 'en-IN' ? 'on' : ''} onClick={() => setLang('en-IN')} title="Indian English recogniser (best for Hinglish with English numbers)">en-IN</button>
-        <button className={lang === 'hi-IN' ? 'on' : ''} onClick={() => setLang('hi-IN')} title="Hindi recogniser (Devanagari output is normalised)">hi-IN</button>
+      <div className="seg" role="group" aria-label="Speech engine">
+        <button
+          className={sarvamOn ? 'on' : ''}
+          disabled={sttReady === false}
+          onClick={() => setEngine('sarvam')}
+          title={sttReady === false
+            ? 'Sarvam needs SARVAM_API_KEY on the server (.env.local locally, Vercel env vars when deployed). Using Chrome.'
+            : sttFallback ? `Sarvam stopped working (${sttFallback}). Click to try it again.`
+            : 'Sarvam: Indian speech recognition (Hindi, English and mixed). Each line goes to Sarvam through our server.'}
+        >Sarvam{sttFallback && engine === 'sarvam' ? ' ⚠' : ''}</button>
+        <button className={!sarvamOn ? 'on' : ''} onClick={() => setEngine('chrome')} title="Chrome's built-in speech recognition (free, needs internet). Also the automatic fallback.">Chrome</button>
       </div>
+      {!sarvamOn && (
+        <div className="seg" role="group" aria-label="Chrome speech language">
+          <button className={lang === 'en-IN' ? 'on' : ''} onClick={() => setLang('en-IN')} title="Indian English recogniser (best for Hinglish with English numbers)">en-IN</button>
+          <button className={lang === 'hi-IN' ? 'on' : ''} onClick={() => setLang('hi-IN')} title="Hindi recogniser (Devanagari output is normalised)">hi-IN</button>
+        </div>
+      )}
       <select aria-label="Colour theme" className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as typeof theme)} title="Light is easiest to read under bright shop lighting">
         <option value="light">Light</option>
         <option value="dark">Dark</option>

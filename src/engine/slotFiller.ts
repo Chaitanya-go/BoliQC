@@ -9,11 +9,16 @@
 //   pass      -> spokenDisposition = PASS
 // Deterministic: same words in, same record out, in well under a millisecond.
 
-import { tokenize, type Token } from './normalizer';
+import { tokenize, unknownDevanagariWords, type Token } from './normalizer';
 import { factoryPhrases, factoryVersion } from './templates';
 import {
-  DEFECT_WORDS, DIMENSIONS, DISPOSITION_WORDS, RETRACTION_WORDS, SLOT_KEYWORDS, YES_WORDS, type SlotKeyword,
+  DECIMAL_WORDS, DEFECT_WORDS, DIMENSIONS, DISPOSITION_WORDS, RETRACTION_WORDS, SLOT_KEYWORDS, YES_WORDS, type SlotKeyword,
 } from './vocabulary';
+
+/** What "bore" turns into in noise when it starts a sentence. */
+const BORE_SOUNDALIKES = new Set(['four', 'for', 'fore', 'far']);
+/** What "machine paanch" turns into: "machine part", "machine parts", "machine pass". */
+const MACHINE_NUMBER_SOUNDALIKES = new Set(['parts', 'pass', 'paas', 'pas', 'punch', 'path', 'park', 'pat', 'paanchh']);
 
 export type Disposition = 'PASS' | 'REWORK' | 'FAIL';
 type SlotName = 'machine' | 'lot' | 'part' | 'dimension' | 'value' | 'tolerance' | 'disposition' | 'defect' | 'checkedQty' | 'rejectedQty';
@@ -50,6 +55,18 @@ export interface Extraction {
   hasInspectionData: boolean;
   /** Numbers that had no keyword in front of them, e.g. the "409" in a reply to "Lot number batao". */
   loose: Array<{ text: string; value: number; index?: number }>;
+  /** The sentence stopped at "point" ("fifty six point"): the rest of the reading is still coming. */
+  incomplete?: boolean;
+  /** "Lot." or "machine paanch lot": a machine / lot keyword still waiting for its number. */
+  open?: 'machine' | 'lot';
+  /** "four 42.01" / "for 42.01": "bore" misheard as "four" in front of a reading. */
+  boreGuess?: boolean;
+  /** "machine part lot 512": the word "machine" was said but its number was lost. Never reuse the old machine. */
+  machineUnheard?: boolean;
+  /** "length 119 98": the reading came as two numbers (the "point" was lost). Holds the second one. */
+  valueTail?: string;
+  /** Words that are not slots, numbers, fillers or results: talk ("it takes a lot to hear the reply"). */
+  chatter?: number;
 }
 
 interface Phrase<T> { words: string[]; value: T }
@@ -99,6 +116,9 @@ export function extract(transcript: string): Extraction {
   let lastWasTrigger = false;
   const loose: Extraction['loose'] = [];
   let valueIdx = -1;
+  let otherWords = 0; // words that are not slots, numbers or fillers: chatter, names
+  let machineUnheard = false;
+  let valueTail: string | undefined;
 
   const triggers = new Set<number>();
   const committed = new Set<number>();
@@ -127,6 +147,7 @@ export function extract(transcript: string): Extraction {
         pending = last.slot;
         reopened = last.slot;
         expect = null;
+        if (last.slot === 'value') valueTail = undefined;
       }
       lastWasTrigger = true;
       i++;
@@ -135,10 +156,18 @@ export function extract(transcript: string): Extraction {
     lastWasTrigger = false;
 
     if (t.kind === 'word') {
+      // "machine" followed straight away by "part / parts / pass" or another keyword: its number was misheard
+      const machineWaiting = expect?.slot === 'machine' && expect.age === 0 && slots.machine === undefined;
+      if (machineWaiting && MACHINE_NUMBER_SOUNDALIKES.has(t.text)) { machineUnheard = true; expect = null; i++; continue; }
+
       const kw = matchAt(tokens, i, SLOT_PHRASES);
-      if (kw) { expect = { slot: kw.value, word: kw.words[0], age: 0 }; pending = null; i += kw.words.length; continue; }
+      if (kw) {
+        if (machineWaiting && kw.value !== 'machine') machineUnheard = true;
+        expect = { slot: kw.value, word: kw.words[0], age: 0 }; pending = null; i += kw.words.length; continue;
+      }
 
       const dim = matchAt(tokens, i, dimPhrases());
+      if (machineWaiting && dim) machineUnheard = true;
       if (dim) {
         assign('dimension', dim.value, range(i, dim.words.length));
         expect = null;
@@ -161,6 +190,7 @@ export function extract(transcript: string): Extraction {
       if (disp) { assign('disposition', disp.value, range(i, disp.words.length)); i += disp.words.length; continue; }
 
       // any other word: a filler ("number", "ka") keeps the keyword waiting; real words make it give up
+      if (!FILLERS.has(t.text) && !DECIMAL_WORDS.has(t.text) && !YES_WORDS.has(t.text)) otherWords++;
       if (expect && !FILLERS.has(t.text) && ++expect.age >= 2) expect = null;
       i++;
       continue;
@@ -191,7 +221,12 @@ export function extract(transcript: string): Extraction {
     else if (target === 'lot') assign('lot', `B${Math.round(t.value)}`, [i]);
     else if (target === 'part') assign('part', Math.round(t.value), [i]);
     else if (target === 'tolerance') assign('tolerance', t.value, [i]);
-    else if (target === 'value') { assign('value', t.text, [i]); valueIdx = i; }
+    else if (target === 'value') {
+      assign('value', t.text, [i]); valueIdx = i;
+      // "119 98": a whole number straight after the reading, with nothing in between
+      const nx = tokens[i + 1];
+      if (!t.text.includes('.') && nx?.kind === 'num' && !(tokens[i + 2]?.kind === 'word' && NON_MEASURE_UNITS.has(tokens[i + 2].text))) valueTail = nx.text;
+    }
     else if (target === 'checkedQty') assign('checkedQty', Math.round(t.value), [i]);
 
     if (target) { expect = null; pending = null; }
@@ -213,9 +248,22 @@ export function extract(transcript: string): Extraction {
     loose.splice(loose.indexOf(pick), 1);
   }
 
+  // "four forty two point zero one" / "for 42.01": in noise "bore" is heard as "four".
+  // Don't invent a dimension called "FOR"; the validator asks "Bore 42.01 hai kya?".
+  let boreGuess = false;
+  if (slots.value !== undefined && slots.dimension === undefined && valueIdx > 0) {
+    const before = tokens[valueIdx - 1];
+    if (before.kind === 'word' && BORE_SOUNDALIKES.has(before.text)) boreGuess = true;
+    if (before.kind === 'num' && before.text === '4') {
+      boreGuess = true;
+      const k = loose.findIndex((l) => l.index === valueIdx - 1);
+      if (k >= 0) loose.splice(k, 1);
+    }
+  }
+
   // "keyway 8.02 pass": a word we don't know, right before the reading, is the factory's own
   // name for the feature. Log it under that name instead of asking "which dimension?".
-  if (slots.value !== undefined && slots.dimension === undefined && valueIdx > 0) {
+  if (slots.value !== undefined && slots.dimension === undefined && valueIdx > 0 && !boreGuess) {
     const name: string[] = [];
     for (let k = valueIdx - 1; k >= 0 && name.length < 3; k--) {
       const tk = tokens[k];
@@ -228,10 +276,29 @@ export function extract(transcript: string): Extraction {
     if (label.length >= 2 && /[a-z]/.test(label)) slots.dimension = `custom:${label}`;
   }
 
-  const hasInspectionData = ['machine', 'lot', 'part', 'dimension', 'value', 'tolerance', 'defect', 'checkedQty', 'rejectedQty']
+  // the reading stopped at "point": "fifty six point" is not 56, the decimals are in the next breath
+  const last = tokens[tokens.length - 1];
+  const beforeLast = tokens[tokens.length - 2];
+  const incomplete = last?.kind === 'word' && DECIMAL_WORDS.has(last.text) && beforeLast?.kind === 'num' && !beforeLast.text.includes('.');
+
+  // "Lot." on its own, or "machine paanch lot": the number is in the next breath. Not for chatter
+  // that merely mentions the machine ("arre woh machine").
+  const open = expect && (expect.slot === 'machine' || expect.slot === 'lot') && otherWords === 0 && unknownDevanagariWords(transcript) === 0 && slots[expect.slot] === undefined
+    ? expect.slot : undefined;
+
+  if (slots.machine !== undefined) machineUnheard = false;
+  if (valueTail !== undefined && (slots.value === undefined || slots.value.includes('.'))) valueTail = undefined;
+
+  const hasInspectionData = !!open || incomplete || machineUnheard || ['machine', 'lot', 'part', 'dimension', 'value', 'tolerance', 'defect', 'checkedQty', 'rejectedQty']
     .some((k) => (slots as Record<string, unknown>)[k] !== undefined);
 
   return {
+    ...(incomplete ? { incomplete } : {}),
+    ...(open ? { open } : {}),
+    ...(boreGuess ? { boreGuess } : {}),
+    ...(machineUnheard ? { machineUnheard } : {}),
+    ...(valueTail !== undefined ? { valueTail } : {}),
+    ...(otherWords ? { chatter: otherWords } : {}),
     slots,
     retractions,
     display: tokens.map((tk, k): DisplayWord => ({
@@ -242,6 +309,43 @@ export function extract(transcript: string): Extraction {
     hasInspectionData,
     loose,
   };
+}
+
+/**
+ * Hands-free mode in noise can deliver several readings in one breath:
+ *   "depth 15.07, machine paanch lot 512, bore 42.01 pass"
+ * Split it before each new dimension or machine / lot / part word that follows a complete reading,
+ * so every reading becomes its own row. A self-correction ("42.08 nahi ruko bore 42.03")
+ * is never split: the second value replaces the first.
+ */
+export function splitReadings(transcript: string): string[] {
+  const tokens = tokenize(transcript);
+  const pieces: Token[][] = [[]];
+  let dimSeen = false;
+  let complete = false; // a dimension and a number after it
+  let correcting = false; // a "nahi / ruko" since the last number
+  for (let i = 0; i < tokens.length; ) {
+    const t = tokens[i];
+    const dim = t.kind === 'word' ? matchAt(tokens, i, dimPhrases()) : undefined;
+    const kw = t.kind === 'word' && !dim ? matchAt(tokens, i, SLOT_PHRASES) : undefined;
+    // "… depth 15.02, part do, bore 42.08": "part do" belongs to the NEXT reading
+    const startsNew = !!dim || kw?.value === 'machine' || kw?.value === 'lot' || kw?.value === 'part';
+    if (startsNew && complete && !correcting) {
+      pieces.push([]);
+      dimSeen = complete = false;
+    }
+    const len = dim?.words.length ?? kw?.words.length ?? 1;
+    pieces[pieces.length - 1].push(...tokens.slice(i, i + len));
+    if (dim) dimSeen = true;
+    // "15.07 part 2 scratch reject …": a decimal reading is complete even when its dimension word was lost
+    if (t.kind === 'num' && (dimSeen || t.text.includes('.'))) { complete = true; correcting = false; }
+    // "reject scratch, bore 41.93": a visual defect is a whole reading on its own
+    if (t.kind === 'word' && !dim && matchAt(tokens, i, DEFECT_PHRASES)) complete = true;
+    if (t.kind === 'word' && RETRACTION_WORDS.has(t.text)) correcting = true;
+    i += len;
+  }
+  if (pieces.length < 2) return [transcript];
+  return pieces.filter((p) => p.length).map((p) => p.map((t) => t.text).join(' '));
 }
 
 export type Missing = 'machine' | 'lot' | 'value' | 'dimension';
@@ -259,11 +363,21 @@ export function mergeIntoDraft(draft: { slots: Slots; missing?: Missing }, ex: E
   if (miss && (slots as Record<string, unknown>)[miss] === undefined && loose.length) {
     const n = loose.shift()!;
     if (miss === 'lot') slots.lot = `B${Math.round(n.value)}`;
-    else if (miss === 'machine') slots.machine = machineId('machine', n.value);
-    else if (miss === 'value') slots.value = n.text;
+    else if (miss === 'machine') {
+      // a machine number is a small whole number; "119 98" is a reading, not machine 119
+      if (Number.isInteger(n.value) && n.value > 0 && n.value < 100 && loose.length === 0) slots.machine = machineId('machine', n.value);
+      else loose.unshift(n);
+    }
+    else if (miss === 'value') {
+      slots.value = n.text;
+      // "119 98" as the answer: the point was lost between them
+      if (!n.text.includes('.') && loose[0] && n.index !== undefined && loose[0].index === n.index + 1) return { ...ex, slots, loose, hasInspectionData: true, valueTail: loose[0].text };
+    }
   }
-  const hasInspectionData = ex.hasInspectionData || Object.keys(draft.slots).length > 0;
-  return { ...ex, slots, loose, hasInspectionData };
+  const hasInspectionData = ex.hasInspectionData || Object.values(slots).some((v) => v !== undefined);
+  // still waiting for the machine number: every further reading waits too, never the old machine
+  const machineUnheard = ex.machineUnheard || (miss === 'machine' && slots.machine === undefined);
+  return { ...ex, slots, loose, hasInspectionData, ...(machineUnheard ? { machineUnheard } : {}) };
 }
 
 function range(start: number, len: number): number[] {

@@ -7,17 +7,18 @@ const HINDI_NUMBERS: Array<[number, string[]]> = [
   [1, ['ek']], [2, ['do']], [3, ['teen', 'tin']], [4, ['char', 'chaar']],
   [5, ['paanch', 'panch', 'paach']], [6, ['chhe', 'chhah', 'che', 'chhai']], [7, ['saat', 'sat']],
   [8, ['aath', 'aat']], [9, ['nau', 'nao']], [10, ['das', 'dus']],
-  [11, ['gyarah', 'gyara']], [12, ['barah', 'bara']], [13, ['terah', 'tera']], [14, ['chaudah', 'chauda']],
+  // the "-ees" / doubled-vowel spellings are how Sarvam's translit mode writes them
+  [11, ['gyarah', 'gyara', 'gyaarah']], [12, ['barah', 'bara', 'baarah', 'baara']], [13, ['terah', 'tera']], [14, ['chaudah', 'chauda']],
   [15, ['pandrah', 'pandra']], [16, ['solah', 'sola']], [17, ['satrah', 'satra']], [18, ['atharah', 'athara']],
-  [19, ['unnis', 'unees']], [20, ['bees', 'bis']], [21, ['ikkis']], [22, ['bais']], [23, ['teis']],
-  [24, ['chaubis', 'chobis']], [25, ['pachchis', 'pachis']], [26, ['chhabbis']], [27, ['sattais', 'sataees']],
-  [28, ['athais', 'athaees']], [29, ['untis']], [30, ['tees']], [31, ['ikattis', 'ikatees']], [32, ['battis', 'batees']],
-  [33, ['taintis', 'tetis']], [34, ['chauntis', 'chontis']], [35, ['paintis', 'pentis']], [36, ['chhattis', 'chatees']],
-  [37, ['saintis', 'sentis']], [38, ['adtis', 'artis']], [39, ['untalis']], [40, ['chalis', 'chaalis']],
-  [41, ['iktalis']], [42, ['bayalis', 'byalis', 'bayaalis']], [43, ['taintalis', 'tetalis']], [44, ['chavalis', 'chawalis']],
-  [45, ['paintalis', 'pentalis']], [46, ['chhiyalis']], [47, ['saintalis']], [48, ['artalis', 'adtalis']],
+  [19, ['unnis', 'unees', 'unnees', 'unis']], [20, ['bees', 'bis', 'vees']], [21, ['ikkis', 'ikkees']], [22, ['bais', 'baees']], [23, ['teis', 'teees']],
+  [24, ['chaubis', 'chobis', 'chaubees']], [25, ['pachchis', 'pachis', 'pachees', 'pachchees']], [26, ['chhabbis', 'chhabbees']], [27, ['sattais', 'sataees', 'sattaees']],
+  [28, ['athais', 'athaees', 'atthaees']], [29, ['untis', 'untees', 'unatis', 'unatees']], [30, ['tees']], [31, ['ikattis', 'ikatees', 'ikattees']], [32, ['battis', 'batees', 'battees']],
+  [33, ['taintis', 'tetis', 'taintees']], [34, ['chauntis', 'chontis', 'chauntees']], [35, ['paintis', 'pentis', 'paintees']], [36, ['chhattis', 'chatees', 'chhatees', 'chhattees']],
+  [37, ['saintis', 'sentis', 'saintees']], [38, ['adtis', 'artis', 'adtees', 'artees']], [39, ['untalis', 'untaalis']], [40, ['chalis', 'chaalis']],
+  [41, ['iktalis', 'iktaalis']], [42, ['bayalis', 'byalis', 'bayaalis']], [43, ['taintalis', 'tetalis', 'taintaalis']], [44, ['chavalis', 'chawalis', 'chavaalis']],
+  [45, ['paintalis', 'pentalis', 'paintaalis']], [46, ['chhiyalis']], [47, ['saintalis']], [48, ['artalis', 'adtalis']],
   [49, ['unchas']], [50, ['pachas', 'pachaas']], [51, ['ikyavan', 'ikyawan']], [52, ['bavan', 'bawan']],
-  [53, ['tirpan']], [54, ['chauvan', 'chauwan']], [55, ['pachpan']], [56, ['chhappan', 'chappan']],
+  [53, ['tirpan']], [54, ['chauvan', 'chauwan']], [55, ['pachpan']], [56, ['chhappan', 'chappan', 'chappann', 'chhappann']],
   [57, ['sattavan']], [58, ['athavan', 'athawan']], [59, ['unsath']], [60, ['saath']], [61, ['iksath']],
   [62, ['basath']], [63, ['tirsath']], [64, ['chausath', 'chaunsath']], [65, ['painsath']], [66, ['chhiyasath']],
   [67, ['sadsath']], [68, ['adsath']], [69, ['unhattar']], [70, ['sattar']], [71, ['ikhattar']],
@@ -37,6 +38,7 @@ const ENGLISH_NUMBERS: Record<string, number> = {
 };
 
 export const NUMBER_WORDS: Record<string, number> = { ...ENGLISH_NUMBERS };
+export const ENGLISH_NUMBER_WORDS = new Set(Object.keys(ENGLISH_NUMBERS));
 for (const [n, words] of HINDI_NUMBERS) for (const w of words) NUMBER_WORDS[w] = n;
 
 export const HUNDRED_WORDS = new Set(['hundred', 'sau']);
@@ -65,7 +67,7 @@ export const DEVANAGARI_WORDS: Record<string, string> = {
   // results and words hi-IN writes in Devanagari
   'फेल': 'fail', 'फ़ेल': 'fail', 'फैल': 'fail', 'फेल्ड': 'failed', 'पास्ड': 'passed', 'पासड': 'passed',
   'रीवर्क': 'rework', 'रिवर्क्ड': 'rework', 'री': 're', 'वर्क': 'work', 'रीजेक्ट': 'reject', 'रिजेक्टेड': 'rejected', 'स्क्रैप': 'scrap', 'नॉट': 'not',
-  'बोअर': 'bore', 'बोरे': 'bore', 'बोर्ड': 'bore', 'बोरिंग': 'bore', 'लेंग्थ': 'length', 'लैंथ': 'length', 'डेप्त': 'depth', 'विड्थ': 'width', 'हार्डनेस': 'hardness',
+  'बोअर': 'bore', 'बोरे': 'bore', 'बोरी': 'bore', 'बोर्ड': 'bore', 'बोरिंग': 'bore', 'लेंग्थ': 'length', 'लैंथ': 'length', 'डेप्त': 'depth', 'विड्थ': 'width', 'हार्डनेस': 'hardness',
   'एमएम': 'mm', 'मिमी': 'mm', 'मिलीमीटर': 'mm', 'मशीन्स': 'machine', 'मसीन': 'machine', 'बैच्': 'batch', 'बेंच': 'batch', 'लॉट्स': 'lot',
   'टॉलरेंस': 'tolerance', 'प्लस': 'plus', 'माइनस': 'minus', 'ओके': 'ok', 'रिजेक्शन': 'reject', 'स्क्रैच': 'scratch',
 };
@@ -123,9 +125,25 @@ export const DISPOSITION_WORDS: Array<[string, 'PASS' | 'REWORK' | 'FAIL']> = [
 export const DEFECT_WORDS: Array<[string, string]> = [
   ['chatter mark', 'Chatter mark'], ['tool mark', 'Tool mark'],
   ['scratch', 'Scratch'], ['kharoch', 'Scratch'], ['kharonch', 'Scratch'],
+  // how recognisers write "kharoch": "kharch", "kharo che"
+  ['kharch', 'Scratch'], ['kharach', 'Scratch'], ['kharo', 'Scratch'],
   ['dent', 'Dent'], ['pichka', 'Dent'],
   ['burr', 'Burr'], ['bur', 'Burr'],
   ['rust', 'Rust'], ['jang', 'Rust'], ['zang', 'Rust'],
   ['crack', 'Crack'], ['daraar', 'Crack'], ['darar', 'Crack'],
   ['blow hole', 'Blow hole'], ['porosity', 'Porosity'],
 ];
+
+/**
+ * Words that really name a machined feature. A word right before a reading that is not a known
+ * dimension is logged under its own name only if it is one of these ("keyway 8.02", "PCD 80.1");
+ * any other word ("Japan 0.10", "action 120") is more likely a mishearing, so the app asks first.
+ */
+export const FEATURE_WORDS = new Set([
+  'keyway', 'key', 'way', 'keyslot', 'pcd', 'cd', 'pd', 'tir', 'surface', 'finish', 'roughness', 'ra', 'slot', 'groove', 'taper', 'angle',
+  'pitch', 'spline', 'gear', 'teeth', 'hole', 'holes', 'pin', 'face', 'roundness', 'ovality', 'concentricity', 'perpendicularity',
+  'parallelism', 'straightness', 'profile', 'position', 'center', 'centre', 'distance', 'gap', 'offset', 'counterbore', 'countersink',
+  'collar', 'neck', 'undercut', 'land', 'flange', 'web', 'rib', 'boss', 'journal', 'seat', 'pocket', 'spigot', 'recess', 'relief',
+  'shank', 'head', 'stem', 'tip', 'end', 'total', 'overall', 'inner', 'outer', 'pcd2', 'major', 'minor', 'effective', 'root', 'crest',
+  'chabi', 'kona', 'dant', 'chhed', 'ched', 'ghera',
+]);

@@ -85,7 +85,7 @@ export function SidePanel() {
             <div>{heard.message}</div>
           </div>
         )}
-        {pending && <div className="status-line st-warn">Say <b>"haan"</b> to accept {pending.result.suggestion}, or say the right number.</div>}
+        {pending && <div className="status-line st-warn">Say <b>"haan"</b> to accept {pending.result.suggestion}, <b>"nahi"</b> to drop it, or say the right number.</div>}
       </section>
 
       {alerts.length > 0 && (

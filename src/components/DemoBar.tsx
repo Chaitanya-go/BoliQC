@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useStore } from '../store';
+import { SARVAM_RUPEES_PER_MIN, today, useStore } from '../store';
 import { handleUtterance } from '../controller';
 import { KeyboardIcon } from './Icons';
 
@@ -19,7 +19,21 @@ export const DEMO_PHRASES: Array<{ label: string; badge: Badge; badgeText: strin
 export function DemoBar() {
   const pending = useStore((s) => s.pending);
   const templateId = useStore((s) => s.templateId);
-  const key = import.meta.env.VITE_CLOUD_ASR_KEY as string | undefined;
+  const engine = useStore((s) => s.engine);
+  const sttReady = useStore((s) => s.sttReady);
+  const sttFallback = useStore((s) => s.sttFallback);
+  const speechNote = engine === 'chrome' ? 'Speech: Chrome (Sarvam off)'
+    : sttReady === null ? 'Speech: checking Sarvam…'
+    : !sttReady ? 'Speech: Chrome · Sarvam key not set on this server'
+    : sttFallback ? 'Speech: Chrome (Sarvam unavailable, retry from the top bar)'
+    : 'Speech: Sarvam · Chrome as fallback';
+  // what Sarvam has been sent today (it bills on audio length, not words)
+  const usage = useStore((s) => s.sarvamUsage);
+  const used = usage.day === today() ? usage : { seconds: 0, lines: 0 };
+  const mmss = `${Math.floor(used.seconds / 60)} min ${String(Math.round(used.seconds % 60)).padStart(2, '0')} s`;
+  const usageNote = engine === 'sarvam' || used.lines > 0
+    ? ` · Sarvam today: ${mmss}, ${used.lines} ${used.lines === 1 ? 'line' : 'lines'} ≈ ₹${((used.seconds / 60) * SARVAM_RUPEES_PER_MIN).toFixed(2)}`
+    : '';
   const ref = useRef<HTMLElement>(null);
 
   // the bar wraps on narrow screens: keep the floating voice pill sitting just above it
@@ -53,8 +67,8 @@ export function DemoBar() {
         <KeyboardIcon />
         <input name="say" aria-label="Type what you would say" placeholder="Or type what you'd say, press Enter" />
       </form>
-      <span className="footer-note">
-        Cloud ASR: {key ? 'key set (optional)' : 'key not set · running local deterministic engine'}
+      <span className="footer-note" title="Sarvam bills on the length of audio sent: about ₹30 per hour, plus 18% GST. Only lines where a voice was heard are sent; silence never is. This is an estimate: the Sarvam dashboard shows the real bill.">
+        {speechNote}{usageNote} · parsing runs on this device
       </span>
     </footer>
   );

@@ -135,6 +135,13 @@ table.grid { border-collapse: collapse; table-layout: fixed; width: max-content;
 .th-del { border: none; background: transparent; padding: 0 7px; height: 100%; color: var(--border-strong); font-size: 15px; border-radius: 0; }
 .grid th:hover .th-del, .th-del:focus-visible { color: var(--text-2); background: transparent; }
 .th-del:hover { color: var(--reject-fg) !important; }
+/* drag a column by its grip to reorder (Alt + ← / → on the name does the same) */
+.th-grip { cursor: grab; padding: 0 2px 0 6px; height: 100%; display: flex; align-items: center; color: var(--border-strong); font-size: 12px; letter-spacing: -2px; user-select: none; }
+.grid th:hover .th-grip { color: var(--text-2); }
+.th-grip:active { cursor: grabbing; }
+.grid th.dragging { opacity: 0.45; }
+.grid th.drop-before { box-shadow: inset 3px 0 0 var(--info-fg); }
+.grid th.drop-after { box-shadow: inset -3px 0 0 var(--info-fg); }
 
 /* status column as a badge */
 .grid td.status-cell { padding: 4px 6px; }

@@ -22,7 +22,7 @@ cd BoliQC
 docker compose up
 ```
 
-Open **http://localhost:3000** in **Chrome or Edge**. No API keys and no `.env` file are needed. The first build takes 1–3 minutes, and the tests run during the build.
+Open **http://localhost:3000** in **Chrome or Edge**. No API keys and no `.env` file are needed: speech then uses Chrome's recogniser. For Sarvam's Indian speech recognition, put `SARVAM_API_KEY=...` in `.env.local` (see `.env.example`); the key is read by the server only. The first build takes 1–3 minutes, and the tests run during the build.
 
 Without Docker: `npm install` then `npm run dev` (Node 20+). Run the tests with `npm test`.
 
@@ -62,16 +62,19 @@ Everything below works today in the live demo.
 - No result said → the spec fills it in, marked "(auto)"; no spec → left blank for the inspector
 - Oversize and undersize are judged per feature: an undersize bore can be reworked, an oversize bore is scrap (and the other way round for an OD)
 - Impossible values (420.3 on a 42 mm bore) are held back with one short question and a suggested value; "haan" accepts it, saying the right number replaces it, "nahi" discards it
-- Only what is missing is asked for, in one short Hinglish question (for example the lot number)
+- Only what is missing is asked for, in one short Hinglish question (for example the lot number, or the machine number when "machine" was heard but its number was not); readings said in the same breath wait for the answer
 
 **Your factory's own checks**
 - **Dimensions editor**: each shop adds what it measures, the words its inspectors use ("chabi" for keyway) and the nominal ± tolerance, once; it is kept for every later shift
-- Any name works, even an unlisted one: whatever is said right before the number becomes the dimension ("PCD 80.1 ok" → PCD)
+- Any name works, even an unlisted one: whatever is said right before the number becomes the dimension ("PCD 80.1 ok" → PCD). A word that isn't a machining term ("Japan 0.10", chhappan misheard) is asked about once instead of logged
 - Factory words match however Chrome spells them ("chaabi" typed in the editor, "chabi" heard)
 - Three templates: In-process CNC patrol (hourly checks beside running machines), Final visual PDI (visual defects and key dimensions) and Incoming IQC (raw-material bar checks)
 
 **Records and proof**
-- An editable sheet: edit any cell, add, delete and rename rows and columns; it is auto-saved in the browser
+- An editable sheet: edit any cell, add, delete and rename rows and columns, drag a column by its ⋮⋮ grip (or Alt + ← / →) to reorder it; it is auto-saved in the browser and the exports follow the new order
+- Correct a logged row by voice: "arre nahi, length 119.08" fixes the last Length row of this part ("nahi, 15.02" alone fixes the last row); the old value stays in the note and the audit trail
+- Drawing check, like check digits in warehouse voice picking: a reading with more decimals than the gauge shows, or far outside the tolerance, is read back instead of logged
+- Voice undo: "peeche hato" or "undo" deletes the last voice row (again for the one before); rows typed by hand are never touched, and the deletion is kept in the audit trail
 - Custom columns are filled by voice too: a column named "Operator" picks up "operator Suresh"
 - Every reading gets a timestamp and a SHA-256 hash of the spoken audio (audit sidecar)
 - A speech log of the last 10 minutes shows what was heard and what happened to it
@@ -92,8 +95,9 @@ Everything below works today in the live demo.
 ## How it works
 
 ```
-Mic ─► Web Speech API (en-IN / hi-IN) ─┐
-Demo buttons ──────────────────────────┤ transcript
+Mic ─► Silero line cutter ─► /api/stt ─► Sarvam ─┐  (main engine, when the server has a key)
+Mic ─► Web Speech API (en-IN / hi-IN) ────┤  (fallback, automatic)
+Demo buttons / typed box ─────────────────┤ transcript
                                        ▼
             ┌──────── src/engine (pure TypeScript, no AI model, ~0.2 ms) ────────┐
             │ normalizer   Hinglish + Devanagari numbers → digits                  │
@@ -115,25 +119,30 @@ Demo buttons ──────────────────────�
    · audit log (timestamp + SHA-256 of the audio clip) · .xlsx / TSV export
 ```
 
-**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 135 unit tests (in `src/engine/`, `src/voice/`, `src/sheet/` and `src/controller.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair. Every push runs those tests plus `docker compose up` on GitHub (badge above).
+**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 227 unit tests (in `src/engine/`, `src/voice/`, `src/sheet/` and `src/controller.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair. Every push runs those tests plus `docker compose up` on GitHub (badge above).
 
 **Feedback is silent by default.** A soft chime means logged, a double beep means out of tolerance, silence means chatter was ignored. The app speaks only one short question, and only when a reading can't be trusted. The mic is muted while it speaks so it never logs its own voice.
 
 ## Tests
 
-135 automated tests run with `npm test` (Vitest), on every push (GitHub Actions) and inside every Docker build.
+227 automated tests run with `npm test` (Vitest), on every push (GitHub Actions) and inside every Docker build.
 
 | File | Tests | What it checks |
 |---|---|---|
-| `src/engine/engine.test.ts` | 66 | **Parser unit tests.** Spoken numbers (English, Hindi, Devanagari, digit by digit, "42 point 03"), slot filling, self-correction, chatter, the validator's PASS / REWORK / FAIL logic and spec cross-check, impossible values, missing-lot questions, patrol memory, and a speed check (well under 1 ms per sentence) |
+| `src/engine/engine.test.ts` | 75 | **Parser unit tests.** Spoken numbers (English, Hindi, Devanagari, digit by digit, "42 point 03", "four o nine"), real Sarvam transcripts (translit spellings, the Hindi full stop "।"), where a number ends ("four forty two" is 4 and 42; a Hindi-to-English switch or a 4th decimal starts a new number), slot filling, self-correction, chatter, the validator's PASS / REWORK / FAIL logic and spec cross-check, impossible values, missing-lot questions, patrol memory, and a speed check (well under 1 ms per sentence) |
 | `src/engine/mishear.test.ts` | 28 | **Mishearing repair.** Common Chrome mishearings still log the right row; the repairs stay narrow (everyday words are never changed); the recogniser's alternative guesses are tried in order |
 | `src/engine/factory.test.ts` | 14 | **Factory dimensions.** Any dimension name works; a shop's own words and specs from the Dimensions editor are used; a new machine never reuses the old lot |
 | `src/engine/recording.test.ts` | 7 | **Regression tests from a real recording.** Sentences Chrome actually misheard during a demo recording, each pinned so it can't come back |
 | `src/engine/mishear.benchmark.test.ts` | 1 | **Benchmark.** 62 realistic Chrome transcripts of one reading: 58 are logged correctly in one go (30 before the mishearing repair); the 4 that aren't are listed with the reason |
 | `src/voice/feedback.test.ts` | 8 | **Spoken question.** Picks an Indian voice (Google Hindi first, then Windows Hindi, then Indian English), never a US/UK one, and words the prompts in Devanagari for a Hindi voice |
-| `src/voice/speech.test.ts` | 6 | **Device support.** Desktop Chrome, Android, iPhone, the WhatsApp in-app browser, Brave / Opera and Firefox each get the right behaviour or message |
+| `src/voice/silero.test.ts` | 8 | **Sarvam engine: Silero line cutter.** A line keeps 1 s before it (so Sarvam hears the first word) and 0.5 s after; noise Silero scores as non-speech is never a line; a short pause inside a line keeps it together and a 1.3 s pause ends it; a lone short word ("lot") is kept, a 0.05 s blip dropped; non-stop speech is cut at 15 s; the quiet after a line becomes the next line's lead-in |
+| `src/voice/vad.test.ts` | 7 | **Sarvam engine: cutting the mic into lines.** Two lines over steady machine noise become two clips of the right length; a cough is not a line; a short pause inside a line keeps it together; non-stop talk is cut at the maximum length; noise that gets louder raises the bar instead of becoming a line; 48 kHz → 16 kHz; WAV header |
+| `src/voice/usage.test.ts` | 2 | **Sarvam usage counter.** Seconds and lines sent today add up and start again the next day; the estimate is ₹30 per hour plus 18% GST |
+| `src/voice/sarvam.test.ts` | 3 | **Sarvam engine: one clip to text.** Text comes back trimmed; no key / server down / offline switches to Chrome; a rate limit asks for the line again but stays on Sarvam |
+| `server/stt.test.ts` | 5 | **The /api/stt route.** Says whether the server has a key without revealing it; no key → 503; the clip goes to Sarvam with the key in the header, translit mode and the shop's keyterms; errors come back short with no key in them; missing or huge clips are refused before calling Sarvam |
+| `src/voice/speech.test.ts` | 9 | **Device support and hands-free in noise.** Desktop Chrome, Android, iPhone, the WhatsApp in-app browser, Brave / Opera and Firefox each get the right behaviour or message. In noise, words Chrome shows but never finishes are sent after 2 s and listening restarts (no Stop/Lock needed); while the app asks a question, its own words are dropped but the inspector's are kept |
 | `src/sheet/export.test.ts` | 2 | **Export.** TSV follows the edited columns; the .xlsx is read back to check numbers and colours survive |
-| `src/controller.test.ts` | 3 | **Confirmation question.** Chatter while "confirm karo" is open keeps the held reading; "haan" then logs it, "nahi" or a new reading drops it |
+| `src/controller.test.ts` | 58 | **Confirmation question and hands-free pieces.** Chatter while "confirm karo" is open keeps the held reading; "haan" then logs it, "nahi" or a new reading drops it; "four 42.01" asks "Bore 42.01 hai kya?". Lock-mode clips from real recordings: a reading cut after "point" waits for its decimals, "Lot." waits for the number, a new machine asks for its lot, chatter that mentions the machine is ignored (also in Devanagari), several readings in one clip each get a row, a correction is never split, and a half-finished reading expires after 20 s. From the lock-mode test of 6 Dec: "machine paanch" heard as "machine part" asks "Machine number?" and holds the rest of the breath until the answer (never the old machine); "119 98" asks "119.98 hai kya?" instead of logging 119; an unfamiliar name ("Japan 0.10") is confirmed once; "part do" and a defect start a new reading; "chappann", "kharch" and "kharo che" are understood. From the retest the same afternoon: "lot 4 or 9" is lot 409; a new reading never answers a confirm question; "dep" waits for its number and a scratch said with a reading keeps its own "reject"; talk that says "lot 2" doesn't change the lot; readings said while "Machine number?" is open wait for the answer (60 s), and a bare number is read back ("Machine 2 hai kya?") before it's used. From the noisy test of 10 Dec: "machine parts / pass / part lot" is machine 5 (how Chrome writes "machine paanch"); "machine 3 not 409" is lot 409; talk with a number in it doesn't answer a confirm question; "depth 115.02" suggests 15.02. From the first complete test of 11 Dec: a whole number on a tight spec ("length 120", Chrome dropped "point zero paanch") is held until the decimals come; "1205" and "115.2" suggest 120.05 and 15.02 (the lost zero); "bore 420" asks for the full reading instead of guessing 42.00; "nahi 420.8" during a question asks about 42.08 for the same reading; "machine 3409" is machine 3, lot 409; "lot 49" then "409" corrects the lot; "arre nahi, length 119.08" after logging corrects that row. Voice undo: "peeche hato" / "undo" (Chrome spellings and Devanagari) deletes the last voice row, never a typed row or a word inside talk, withdraws its alert and is kept in the audit trail. Drawing check: more decimals than the gauge shows (Sarvam's "point zero teen paanch" for "…teen pass" = 42.035) asks "42.03?"; a reading more than 10 tolerances off is read back once; a trailing zero and a real out-of-spec reading log straight away |
 
 The GitHub Actions workflow (`.github/workflows/check.yml`) also type-checks and builds the app, then starts it with `docker compose up` (with no `.env` file) and checks that the page and its assets are served.
 
@@ -141,7 +150,9 @@ The GitHub Actions workflow (`.github/workflows/check.yml`) also type-checks and
 
 ```
 src/engine/      parser (normalizer, mishear, slotFiller, validator, templates, vocabulary) + tests
-src/voice/       speech recognition wrapper, audio recorder + hashing, earcons / spoken prompt
+src/voice/       speech engines (Chrome wrapper, Sarvam client + live line cutter), audio recorder + hashing, earcons / spoken prompt
+server/stt.ts    /api/stt: adds the Sarvam key and forwards one clip (dev server and Vercel)
+api/stt.ts       Vercel function wrapper for server/stt.ts
 src/sheet/       .xlsx and TSV export + tests
 src/components/  TopBar, ContextBar, Grid, DimensionsEditor, SidePanel, PatrolView, VoicePill (drag-to-lock), DemoBar, ErrorBoundary
 src/controller.ts  one handler for every utterance (mic and demo buttons use the same path)
@@ -154,12 +165,13 @@ src/store.ts       shared state, auto-saved to browser storage
 
 | Dependency | Used for | If it is unavailable |
 |---|---|---|
-| Browser Web Speech API (Chrome/Edge) | Live speech-to-text, free, no key | Needs internet (Chrome sends audio to Google's speech service). Demo phrases and manual typing still work. Roadmap: on-device Whisper / IndicConformer |
+| Sarvam saaras:v4 (via our `/api/stt`) | Main speech engine when `SARVAM_API_KEY` is set: Hindi, English and mixed, biased towards the shop's words (keyterms). The app cuts the mic into one clip per line with the Silero speech detector (speech vs machine noise, runs in the browser; the loudness rule if it can't load), the server adds the key | About ₹30 per hour of speech; needs internet. Falls back to Chrome by itself if Sarvam can't be reached |
+| Browser Web Speech API (Chrome/Edge) | Fallback speech-to-text, free, no key | Needs internet (Chrome sends audio to Google's speech service). Demo phrases and manual typing still work. Roadmap: on-device Whisper / IndicConformer |
 | Browser storage | Auto-save | Falls back to in-memory storage; export to .xlsx anytime |
 | `exceljs` | .xlsx export | Copy-for-Sheets (TSV) still works |
 | Web Audio, speechSynthesis | Earcons and the one spoken question | The on-screen colours and messages carry the same information |
 
-Optional keys are listed in `.env.example`. The core flow uses none of them, and the footer shows *"key not set · running local deterministic engine"*.
+Optional keys are listed in `.env.example`. Without them the app runs on Chrome speech, and the footer says which engine is in use, and how much audio Sarvam was sent today with an estimated cost (*"Speech: Sarvam · Chrome as fallback"* or *"Speech: Chrome · Sarvam key not set on this server"*). On Vercel, set `SARVAM_API_KEY` in the project's environment variables; `api/stt.ts` reads it. The Docker image is static (nginx), so it uses Chrome speech.
 
 ## Known limits (prototype)
 

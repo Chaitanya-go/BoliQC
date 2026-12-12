@@ -24,6 +24,28 @@ describe('normalizer: spoken numbers', () => {
   it('turns ± into a tolerance word', () => expect(tokenize('±0.02').map((t) => t.text)).toEqual(['plusminus', '0.02']));
 });
 
+// Transcripts exactly as Sarvam saaras:v4 wrote them for real phone recordings (5 Dec 2026)
+describe('normalizer: Sarvam transcripts', () => {
+  const words = (s: string) => tokenize(s).filter((t) => t.kind === 'word').map((t) => t.text);
+  it('reads a word ending in the Hindi full stop "।"', () => {
+    expect(words('हाँ।')).toEqual(['haan']);
+    expect(words('नहीं।')).toEqual(['nahi']);
+    expect(words('रुको।')).toEqual(['ruko']);
+  });
+  it('reads translit spellings of Hindi numbers', () => {
+    expect(nums('OD untees point nau aath.')).toEqual(['29.98']);
+    expect(nums('ID unnees point nau nau.')).toEqual(['19.99']);
+    expect(nums('O D chhatees point zero zero.')).toEqual(['36.00']);
+    expect(nums('Lot paanch sau baarah.')).toEqual(['512']);
+  });
+  it('reads "four o nine" as 409, but leaves a lone "o" alone', () => {
+    expect(nums('Machine teen lot four o nine.')).toEqual(['3', '409']);
+    expect(nums('lot four oh nine')).toEqual(['409']);
+    expect(nums('bore forty two point zero three')).toEqual(['42.03']);
+    expect(words('o ring theek hai')).toContain('o');
+  });
+});
+
 describe('slot filler', () => {
   it('extracts the full demo utterance', () => {
     const { slots } = extract('Machine teen, batch 409, part number five, outer diameter 56 point 02, theek hai pass');
@@ -177,10 +199,10 @@ describe('real recogniser output from a live test', () => {
   it('"machine number 4 Laut a 305" sets machine 4 and lot 305', () => {
     expect(parseUtterance('machine number 4 Laut a 305', P).result.context).toMatchObject({ machine: 'CNC-04', lot: 'B305' });
   });
-  it('the joined sentence "Bori 45 fail" logs a bore reading', () => {
-    const { result } = parseUtterance('Bori 45 fail', P, { machine: 'CNC-04', lot: 'B305' });
-    expect(result.status).toBe('LOGGED');
-    expect(result.record).toMatchObject({ dimension: 'Bore Ø', actual: '45', disposition: 'FAIL' });
+  it('the joined sentence "Bori 45 fail" is read as bore, and waits for the decimals of 45', () => {
+    const { result, extraction } = parseUtterance('Bori 45 fail', P, { machine: 'CNC-04', lot: 'B305' });
+    expect(extraction.slots).toMatchObject({ dimension: 'bore', value: '45', disposition: 'FAIL' });
+    expect(result).toMatchObject({ status: 'NEEDS_CLARIFICATION', missing: 'value', awaitDecimals: '45' });
   });
   it('pieces sent one by one still end up as one reading', () => {
     const ctx = { machine: 'CNC-04', lot: 'B305' };
@@ -201,10 +223,9 @@ describe('other dimensions and unlabeled numbers', () => {
   it('"outer 56.02" is OD', () => {
     expect(extract('machine number 9 batch 415 outer 56.02').slots).toMatchObject({ machine: 'CNC-09', lot: 'B415', dimension: 'od', value: '56.02' });
   });
-  it('"outer 6 mm" is not dropped: 6 is far from 56, so it asks to confirm 60', () => {
+  it('"outer 6 mm" is not logged and not guessed as 60.00: the decimals were lost, so it asks again', () => {
     const { result } = parseUtterance('machine number 9 batch 415 outer 6 mm', P);
-    expect(result.status).toBe('NEEDS_CONFIRMATION');
-    expect(result.record).toMatchObject({ dimension: 'OD', actual: '6' });
+    expect(result).toMatchObject({ status: 'NEEDS_CLARIFICATION', missing: 'value' });
   });
   it('a number with no dimension word is kept and the app asks which dimension', () => {
     const first = parseUtterance('machine 9 batch 415 56.02 mm', P);
@@ -283,4 +304,24 @@ describe('confirmation loop', () => {
     else throw new Error(out.kind);
   });
   it('"nahi" alone discards it', () => expect(resolveConfirmation(pending, 'nahi', P).kind).toBe('cancelled'));
+});
+
+describe('normalizer: patrol recordings', () => {
+  it('"four forty two point zero one" is 4 and 42.01, never 46.01', () => expect(nums('four forty two point zero one')).toEqual(['4', '42.01']));
+  it('reads "ekso vees" and "paanchso baara"', () => {
+    expect(nums('length ekso vees point zero paanch')).toEqual(['120.05']);
+    expect(nums('lot paanchso baara')).toEqual(['512']);
+  });
+  it('leaves "also" and "so" alone', () => expect(tokenize('so also').map((t) => t.text)).toEqual(['so', 'also']));
+});
+
+describe('normalizer: where a decimal ends', () => {
+  it('a switch from Hindi to English digits starts a new number', () => {
+    expect(nums('bayalis point zero paanch four chaar sau bees point teen')).toEqual(['42.05', '4', '420.3']);
+  });
+  it('"zero" fits either language', () => {
+    expect(nums('bayalis point zero teen')).toEqual(['42.03']);
+    expect(nums('forty two point zero three')).toEqual(['42.03']);
+  });
+  it('stops after 3 decimals (gauges read to 0.001 mm)', () => expect(nums('point zero zero five five')).toEqual(['0.005', '5']));
 });

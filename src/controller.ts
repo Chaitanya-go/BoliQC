@@ -1,9 +1,12 @@
 // Glue between the engine and the app: one function handles every utterance,
 // whether it came from the live mic or a demo button. Same path for both.
 
-import { parseUtterance, resolveConfirmation, type InspectionRecord, type InspectionResult, type Context, type Slots } from './engine';
+import { parseUtterance, resolveConfirmation, splitReadings, type InspectionRecord, type InspectionResult, type Context, type Slots } from './engine';
 import { tokenize } from './engine/normalizer';
+import { extract } from './engine/slotFiller';
+import { YES_WORDS } from './engine/vocabulary';
 import { dimLabel } from './engine/validator';
+import { getTemplate } from './engine/templates';
 import { currentColumns, currentRows, useStore, type Cells, type Chip, type Row } from './store';
 import { playEarcon, speak } from './voice/feedback';
 import { sha256Hex } from './voice/recorder';
@@ -11,13 +14,13 @@ import { sendRowToSheets } from './sheetsLink';
 
 export const audioClips = new Map<string, string>(); // auditId -> object URL (this session only)
 
-let muteMic: (m: boolean) => void = () => {};
-export function bindMicMute(fn: (m: boolean) => void) { muteMic = fn; }
+let muteMic: (m: boolean, prompt?: string) => void = () => {};
+export function bindMicMute(fn: (m: boolean, prompt?: string) => void) { muteMic = fn; }
 
 /** Speak a question only if the inspector wants spoken prompts and an Indian voice exists. */
 function say(text: string) {
   if (!useStore.getState().voicePrompts) return;
-  speak(text, () => muteMic(true), () => muteMic(false));
+  speak(text, () => muteMic(true, text), () => muteMic(false));
 }
 
 /** Patrol context: what the inspector set (bar or voice), falling back to the last logged row. */
@@ -29,12 +32,26 @@ function patrolContext(): Context {
     const c = rows[i].cells;
     if (c.machine && c.lot && !(c.status ?? '').startsWith('CONFIRM')) { fromRows.machine = c.machine; fromRows.lot = c.lot; break; }
   }
+  const machine = s.ctx.machine || fromRows.machine;
   return {
-    machine: s.ctx.machine || fromRows.machine,
-    lot: s.ctx.lot || fromRows.lot,
+    machine,
+    // the last row's lot belongs to the last row's machine: never pair it with a different machine
+    lot: s.ctx.lot || (fromRows.machine === machine ? fromRows.lot : undefined),
     part: s.ctx.part,
   };
 }
+
+/** A half-finished reading is forgotten after this long, so a stray word can't complete it minutes later. */
+const DRAFT_TTL_MS = 20_000;
+/** "Machine number?" waits longer: the readings held behind it must not fall onto the old machine. */
+const MACHINE_TTL_MS = 60_000;
+function liveDraft() {
+  const d = useStore.getState().draft;
+  const ttl = d?.missing === 'machine' ? MACHINE_TTL_MS : DRAFT_TTL_MS;
+  return d && (d.at === undefined || Date.now() - d.at < ttl) ? d : null;
+}
+
+const NO_WORDS = new Set(['nahi', 'nahin', 'no', 'galat', 'cancel']);
 
 function machineShort(m: string) { return m.replace(/^(CNC|VMC)-0?/, 'Machine '); }
 
@@ -137,6 +154,131 @@ function slotChips(slots: Slots): Chip[] {
     .map((text) => ({ text }));
 }
 
+const LEAD_FILLERS = new Set(['arre', 'are', 'arey', 'areh', 'oh', 'acha', 'achha', 'accha', 'ok', 'okay', 'oho']);
+const CORRECTION_WORDS = new Set(['nahi', 'nahin', 'nai', 'galat', 'correction', 'sorry', 'change', 'badlo']);
+
+/** "arre nahi, length 120.01": the first real word says the last entry was wrong. */
+function startsWithCorrection(text: string): boolean {
+  const first = tokenize(text).find((t) => !(t.kind === 'word' && LEAD_FILLERS.has(t.text)));
+  return first?.kind === 'word' && CORRECTION_WORDS.has(first.text);
+}
+
+/** Only rows logged by voice in the last few minutes can be corrected by voice. */
+const CORRECT_WINDOW_MS = 5 * 60_000;
+const CORRECT_ROWS = 6;
+
+/**
+ * "nahi, length 119.08" after "length 119.07" was logged: replace the value in that row (same
+ * machine, same part, same dimension) and re-check it. "nahi, 119.08" with no dimension fixes the
+ * last row. The old value stays in the note and the audit trail. Returns false if there is nothing
+ * to correct, so the line is handled as a normal reading.
+ */
+function correctLoggedRow(text: string, source: Row['source'], clip: Blob | null): boolean {
+  const s = useStore.getState();
+  const now = Date.now();
+  const recent = currentRows(s)
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => r.cells.actual && r.cells.dimension && r.cells.dimension !== 'Visual' && r.injectedAt && now - r.injectedAt < CORRECT_WINDOW_MS
+      && !(r.cells.status ?? '').startsWith('CONFIRM'))
+    .slice(-CORRECT_ROWS);
+  if (!recent.length) return false;
+  const ex = extract(text);
+  if (ex.slots.value === undefined && !ex.loose.some((n) => String(n.text).includes('.'))) return false;
+  if (ex.slots.lot !== undefined || ex.slots.defect !== undefined) return false;
+
+  const ctx = patrolContext();
+  let target: (typeof recent)[number] | undefined;
+  let draft: Parameters<typeof parseUtterance>[3] = null;
+  if (ex.slots.dimension) {
+    const label = dimLabel(ex.slots.dimension);
+    const machine = ex.slots.machine ?? ctx.machine;
+    const part = ex.slots.part ?? ctx.part;
+    target = [...recent].reverse().find(({ r }) => r.cells.dimension === label && r.cells.machine === machine
+      && (part === undefined || r.cells.part === String(part)));
+  } else {
+    target = recent[recent.length - 1];
+    const key = getTemplate(s.templateId).specs.find((sp) => sp.label === target!.r.cells.dimension)?.key;
+    if (!key) return false;
+    draft = { slots: { dimension: key }, missing: 'value' };
+  }
+  if (!target) return false;
+
+  const c = target.r.cells;
+  const rowCtx: Context = { machine: c.machine, lot: c.lot, part: c.part ? Number(c.part) : undefined };
+  const { result, extraction, ms } = parseUtterance(text, s.templateId, rowCtx, draft);
+  if (result.status !== 'LOGGED' || !result.record) return false;
+  const rec = { ...result.record, note: [result.record.note, `Corrected by voice (was ${c.actual})`].filter(Boolean).join('; ') };
+  logRecord(rec, text, source, clip, target.r.id);
+  // an alert already went out for the old value: tell the shift lead it no longer stands
+  const oldBad = /FAIL|REWORK/.test(c.status ?? '');
+  if (oldBad && rec.disposition === 'PASS') {
+    s.addAlert({ level: 'warning', text: `${machineShort(rec.machine)}: ${rec.dimension} corrected ${c.actual} → ${rec.actual} (PASS). The earlier ${(c.status ?? '').replace(' (auto)', '')} alert no longer applies.` });
+  }
+  const message = `Corrected Row ${target.i + 1}: ${rec.dimension} ${c.actual} → ${rec.actual} → ${rec.disposition ?? 'no result'}`;
+  s.setHeard({ display: extraction.display, status: 'CONFIRMED', message, target: `Row ${target.i + 1}`, ms, chips: chipsFor(rec) });
+  s.logSpeech({ raw: text, source, status: 'CONFIRMED', message });
+  return true;
+}
+
+/**
+ * Voice undo. The whole line must be the command (fillers allowed), so "undo" inside a sentence of
+ * talk never deletes anything. Chrome writes "peeche" many ways; Devanagari for hi-IN.
+ */
+const UNDO_PHRASES = new Set([
+  'undo', 'undo karo', 'undo kar do', 'undo it',
+  'peeche hato', 'piche hato', 'pichhe hato', 'peechhe hato', 'peche hato', 'pichey hato', 'peeche hatao', 'piche hatao',
+  'pichla hatao', 'pichhla hatao', 'pichle hatao', 'pichla hata do', 'pichla delete', 'last delete', 'delete last', 'delete last entry',
+  'पीछे हटो', 'पिछे हटो', 'पीछे हटाओ', 'पिछला हटाओ', 'अनडू', 'अन्डू',
+]);
+const UNDO_FILLERS = /^(arre|are|arey|oh|acha|achha|accha|ok|okay|please|bhai)\s+|\s+(please|karo|bhai|na)$/g;
+function isUndo(text: string): boolean {
+  let t = text.toLowerCase().replace(/[.,!?।"']/g, ' ').replace(/\s+/g, ' ').trim();
+  for (let k = 0; k < 3; k++) t = t.replace(UNDO_FILLERS, '').trim();
+  return UNDO_PHRASES.has(t);
+}
+
+/** Delete the newest voice row from the last few minutes. Returns the message, or null if none. */
+function undoLastRow(text: string, clip: Blob | null): string | null {
+  const s = useStore.getState();
+  const now = Date.now();
+  const rows = currentRows(s);
+  let i = -1;
+  for (let k = rows.length - 1; k >= 0; k--) {
+    const r = rows[k];
+    if (r.source !== 'voice' && r.source !== 'demo') continue;
+    if (!r.injectedAt || now - r.injectedAt >= CORRECT_WINDOW_MS) continue;
+    if (!(r.cells.actual || r.cells.dimension)) continue;
+    // newest by time, not by position: a corrected row higher up may be the last thing said
+    if (i === -1 || (r.injectedAt ?? 0) > (rows[i].injectedAt ?? 0)) i = k;
+  }
+  if (i === -1) return null;
+  const c = rows[i].cells;
+  const what = `${c.dimension ?? ''} ${c.actual ?? ''} ${c.status ?? ''}`.replace(/\s+/g, ' ').trim();
+  s.removeRow(rows[i].id);
+  if (/FAIL|REWORK/.test(c.status ?? '') && c.machine) {
+    s.addAlert({ level: 'warning', text: `${machineShort(c.machine)}: ${c.dimension} ${c.actual} was deleted by voice undo. The earlier ${(c.status ?? '').replace(' (auto)', '')} alert no longer applies.` });
+  }
+  // the audit trail keeps the deletion: nothing disappears without a trace
+  void sha256Hex(clip ?? `${text}|${new Date().toISOString()}`).then((hash) =>
+    useStore.getState().addAudit({ rowId: rows[i].id, transcript: text, hash, hashSource: clip ? 'audio' : 'text', record: `Row ${i + 1} deleted by voice: ${c.machine ?? ''} ${c.lot ?? ''} ${what}`.replace(/\s+/g, ' ') }));
+  return `Row ${i + 1} deleted: ${what}. Say "undo" again for the one before.`;
+}
+
+/** Just set "lot 49", then a bare "409": the same lot with the digit Chrome lost. */
+function lotRepair(text: string): string | null {
+  const s = useStore.getState();
+  const last = s.speechLog[0];
+  if (!last || last.status !== 'CONTEXT_SET' || Date.now() - (last.ts ?? 0) > 20_000) return null;
+  const toks = tokenize(text);
+  if (toks.length !== 1 || toks[0].kind !== 'num' || !/^\d{3,4}$/.test(toks[0].text)) return null;
+  const cur = (s.ctx.lot ?? '').replace(/^B/, '');
+  const n = toks[0].text;
+  if (!cur || cur.length !== n.length - 1) return null;
+  let k = 0;
+  for (const ch of n) if (ch === cur[k]) k++;
+  return k === cur.length ? `B${n}` : null;
+}
+
 const SCORE: Record<string, number> = { LOGGED: 5, NEEDS_CONFIRMATION: 3, CONTEXT_SET: 2, NEEDS_CLARIFICATION: 1, IGNORED: 0 };
 
 /**
@@ -161,11 +303,45 @@ export function bestGuess(guesses: string[], templateId: string, ctx: Parameters
 export function handleUtterance(transcript: string, source: Row['source'], clip: Blob | null = null, alternatives: string[] = []) {
   const s = useStore.getState();
   const text = alternatives.length
-    ? bestGuess([transcript, ...alternatives], s.templateId, patrolContext(), s.draft, s.pending?.result ?? null)
+    ? bestGuess([transcript, ...alternatives], s.templateId, patrolContext(), liveDraft(), s.pending?.result ?? null)
     : transcript.trim();
   if (!text) return;
+  // several readings in one breath (hands-free in noise): one row each, in order
+  const pieces = splitReadings(text);
+  if (pieces.length > 1) {
+    for (let k = 0; k < pieces.length; k++) {
+      handleUtterance(pieces[k], source, clip);
+      // "machine part lot 512, bore 42.01, OD 55.97": once the app asks "Machine number?", hold the
+      // rest of the breath and log it after the answer, instead of losing it or using the old machine
+      const d = useStore.getState().draft;
+      if (d?.missing === 'machine' && k < pieces.length - 1) {
+        useStore.getState().setDraft({ ...d, queue: [...(d.queue ?? []), ...pieces.slice(k + 1)] });
+        return;
+      }
+    }
+    return;
+  }
   const display = tokenize(text).map((t) => ({ text: t.text, struck: false }));
   const log = (status: Parameters<typeof s.logSpeech>[0]['status'], message: string) => s.logSpeech({ raw: text, source, status, message });
+
+  // "peeche hato" / "undo": take back the last voice row
+  if (isUndo(text)) {
+    if (s.pending) {
+      // a reading still waiting for "haan" is the last one: drop it
+      s.removeRow(s.pending.rowId);
+      s.setPending(null);
+      s.setHeard({ display, status: 'CANCELLED', message: 'Held reading removed.' });
+      log('CANCELLED', 'Held reading removed by voice undo');
+      playEarcon('ignored');
+      return;
+    }
+    s.setDraft(null);
+    const message = undoLastRow(text, clip) ?? 'Nothing to undo: no voice row in the last few minutes.';
+    s.setHeard({ display, status: 'CANCELLED', message });
+    log('CANCELLED', message);
+    playEarcon('ignored');
+    return;
+  }
 
   // answering an open "confirm karo" question
   if (s.pending) {
@@ -177,6 +353,17 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
       log('CONFIRMED', out.result.message);
       return;
     }
+    if (out.kind === 'reask') {
+      // "nahi 420.8": same row, same dimension, new number; ask about that one
+      s.removeRow(s.pending.rowId);
+      const { rowId, rowNumber } = s.injectRecord(out.result.record!, source, true);
+      s.setPending({ result: out.result, rowId });
+      s.setHeard({ display, status: 'NEEDS_CONFIRMATION', message: out.result.message, target: `Row ${rowNumber}`, chips: chipsFor(out.result.record, true) });
+      log('NEEDS_CONFIRMATION', out.result.message);
+      playEarcon('confirm');
+      if (out.result.prompt) say(out.result.prompt);
+      return;
+    }
     if (out.kind === 'cancelled') {
       s.removeRow(s.pending.rowId);
       s.setPending(null);
@@ -185,7 +372,7 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
       return;
     }
     // chatter ("chai le aao") is not an answer: keep the held reading and the question open
-    const probe = parseUtterance(text, s.templateId, patrolContext(), s.draft);
+    const probe = parseUtterance(text, s.templateId, patrolContext(), liveDraft());
     if (probe.result.status === 'IGNORED') {
       s.setHeard({ display: probe.extraction.display, status: 'IGNORED', message: `Ignored. Still waiting: ${s.pending.result.prompt ?? s.pending.result.message}`, ms: probe.ms });
       log('IGNORED', 'Chatter ignored; confirmation still open');
@@ -197,8 +384,56 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
     s.setPending(null);
   }
 
+  // "arre nahi, length 120.01" after the row was logged: fix that row, don't add a new one
+  if (!s.pending && !liveDraft() && startsWithCorrection(text) && correctLoggedRow(text, source, clip)) return;
+
+  // "machine 3 lot 49" (a digit lost), then just "409": the lot just set is being corrected
+  const lotFix = lotRepair(text);
+  if (lotFix) {
+    const was = s.ctx.lot;
+    s.setCtx({ lot: lotFix });
+    const message = `Lot corrected: ${was} → ${lotFix}.`;
+    s.setHeard({ display, status: 'CONTEXT_SET', message, chips: [{ text: s.ctx.machine ?? '' }, { text: lotFix }].filter((c) => c.text) });
+    log('CONTEXT_SET', message);
+    playEarcon('pass');
+    return;
+  }
+
+  // the app asked "Machine number?": hold readings, and read a bare number back before using it
+  let said = text;
+  const waiting = liveDraft();
+  if (waiting?.missing === 'machine') {
+    const ex = extract(text);
+    const words = tokenize(text).filter((t) => t.kind === 'word').map((t) => t.text);
+    const plain = !ex.hasInspectionData && ex.loose.length === 0;
+    const ask = (draft: typeof waiting, message: string, prompt: string, status: 'NEEDS_CLARIFICATION' | 'NEEDS_CONFIRMATION' = 'NEEDS_CLARIFICATION') => {
+      s.setDraft({ ...draft, at: Date.now() });
+      s.setHeard({ display, status, message, chips: slotChips(draft.slots) });
+      log(status, message);
+      playEarcon('confirm');
+      if (prompt) say(prompt);
+    };
+    if (waiting.machineGuess !== undefined && plain && words.some((w) => YES_WORDS.has(w))) said = `machine ${waiting.machineGuess}`;
+    else if (waiting.machineGuess !== undefined && plain && words.some((w) => NO_WORDS.has(w))) {
+      return ask({ ...waiting, machineGuess: undefined }, 'Machine number?', 'Machine number batao.');
+    } else {
+      const n = ex.loose[0]?.value;
+      const bare = ex.slots.machine === undefined && ex.loose.length === 1 && Number.isInteger(n) && n! > 0 && n! < 100
+        && Object.entries(ex.slots).every(([k, v]) => v === undefined || k === 'disposition'); // "8 pass" too
+      // a stray "2" from the room must not become machine 2 without a "haan"
+      if (bare) return ask({ ...waiting, machineGuess: n }, `Machine ${n}? Say haan, or say "machine" and the number.`, `Machine ${n} hai kya?`, 'NEEDS_CONFIRMATION');
+      // a new reading before the machine is known: keep it for after the answer, never the old machine
+      const reading = ex.slots.machine === undefined && (ex.slots.dimension !== undefined || ex.slots.value !== undefined || ex.slots.defect !== undefined);
+      // no spoken prompt here: each one mutes the mic, and the question was already asked
+      if (reading) return ask({ ...waiting, queue: [...(waiting.queue ?? []), text] }, 'Machine number first. This reading is held until then.', '');
+    }
+  }
+
   const st = useStore.getState();
-  const { extraction, result, ms } = parseUtterance(text, st.templateId, patrolContext(), st.draft);
+  const queued = liveDraft()?.queue;
+  const { extraction, result, ms, text: parsed } = parseUtterance(said, st.templateId, patrolContext(), liveDraft());
+  // the machine is known now: log the readings that were held back
+  const replayQueue = () => { if (queued?.length && !useStore.getState().draft) for (const q of queued) handleUtterance(q, source, clip); };
   log(result.status, result.message);
 
   switch (result.status) {
@@ -206,6 +441,7 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
       st.setDraft(null);
       const row = logRecord(result.record!, text, source, clip);
       st.setHeard({ display: extraction.display, status: 'LOGGED', message: result.message, target: `Row ${row}`, ms, chips: chipsFor(result.record) });
+      replayQueue();
       break;
     }
     case 'CONTEXT_SET': {
@@ -213,6 +449,7 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
       st.setCtx({ machine: result.context?.machine, lot: result.context?.lot, part: result.context?.part });
       st.setHeard({ display: extraction.display, status: 'CONTEXT_SET', message: result.message, ms, chips: slotChips(extraction.slots) });
       playEarcon('pass');
+      replayQueue();
       break;
     }
     case 'NEEDS_CONFIRMATION': {
@@ -225,8 +462,15 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
       break;
     }
     case 'NEEDS_CLARIFICATION': {
-      // keep what we have; the next sentence (even a bare number) fills the gap
-      st.setDraft({ slots: extraction.slots, missing: result.missing });
+      // keep what we have; the next sentence (even a bare number) fills the gap.
+      // A half-reading ("fifty six point") is kept as text and joined to the next sentence's digits.
+      // still no machine number: keep the held-back readings waiting
+      const queue = result.missing === 'machine' && queued?.length ? { queue: queued } : {};
+      // "length 120" with no decimals: keep "120 point" so "zero paanch" makes it 120.05
+      const joinText = extraction.incomplete ? parsed : result.awaitDecimals ? `${result.awaitDecimals} point` : undefined;
+      st.setDraft(joinText !== undefined || result.missing === 'value'
+        ? { slots: { ...extraction.slots, value: undefined }, missing: result.missing, ...(joinText ? { joinText } : {}), at: Date.now(), ...queue }
+        : { slots: extraction.slots, missing: result.missing, at: Date.now(), ...queue });
       st.setHeard({ display: extraction.display, status: 'NEEDS_CLARIFICATION', message: result.message, ms, chips: slotChips(extraction.slots) });
       playEarcon('confirm');
       // a missing reading/dimension usually means the inspector is mid-sentence: stay quiet and keep

@@ -18,6 +18,16 @@ export function Grid() {
   const columns = currentColumns({ columns: colState, templateId });
   useStore((s) => s.dims); // re-render when the factory edits its dimensions
   const [editDims, setEditDims] = useState(false);
+  const { moveColumn } = useStore.getState();
+  // column being dragged by its ⋮⋮ grip, and where it would land
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [drop, setDrop] = useState<{ id: string; side: 'before' | 'after' } | null>(null);
+  const dropColumn = (id: string, targetId: string, side: 'before' | 'after') => {
+    if (id === targetId) return;
+    const rest = columns.filter((c) => c.id !== id);
+    const at = rest.findIndex((c) => c.id === targetId);
+    moveColumn(id, side === 'before' ? at : at + 1);
+  };
   const template = getTemplate(templateId);
   const filled = rows.filter((r) => !isBlank(r)).length;
   const fileName = `${template.short}_Inspection_Log_${new Date().toISOString().slice(0, 10)}`;
@@ -62,10 +72,44 @@ export function Grid() {
           <thead>
             <tr>
               <th className="rowhead">#</th>
-              {columns.map((c) => (
-                <th key={c.id} className={c.field ? '' : 'custom'} title={c.field ? 'Filled by voice. Click to rename.' : `Custom column. Fill by hand, or say "${c.label} <value>".`}>
+              {columns.map((c, ci) => (
+                <th
+                  key={c.id}
+                  className={[c.field ? '' : 'custom', dragId === c.id ? 'dragging' : '', drop?.id === c.id && dragId !== c.id ? `drop-${drop.side}` : ''].join(' ')}
+                  title={c.field ? 'Filled by voice. Click to rename. Drag ⋮⋮ to move.' : `Custom column. Fill by hand, or say "${c.label} <value>". Drag ⋮⋮ to move.`}
+                  onDragOver={(e) => {
+                    if (!dragId) return;
+                    e.preventDefault();
+                    const box = e.currentTarget.getBoundingClientRect();
+                    const side = e.clientX < box.left + box.width / 2 ? 'before' : 'after';
+                    if (drop?.id !== c.id || drop.side !== side) setDrop({ id: c.id, side });
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragId && drop) dropColumn(dragId, drop.id, drop.side);
+                    setDragId(null); setDrop(null);
+                  }}
+                >
                   <div className="th-inner">
-                    <input className="th-label" aria-label="Column name" value={c.label} onChange={(e) => renameColumn(c.id, e.target.value)} />
+                    <span
+                      className="th-grip"
+                      draggable
+                      aria-hidden
+                      onDragStart={(e) => { setDragId(c.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.label); const th = e.currentTarget.closest('th'); if (th) e.dataTransfer.setDragImage(th, 12, 17); }}
+                      onDragEnd={() => { setDragId(null); setDrop(null); }}
+                    >⋮⋮</span>
+                    <input
+                      className="th-label"
+                      aria-label={`Column name ${c.label}. Alt plus arrow keys move it.`}
+                      value={c.label}
+                      onChange={(e) => renameColumn(c.id, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+                        e.preventDefault();
+                        moveColumn(c.id, ci + (e.key === 'ArrowLeft' ? -1 : 1));
+                        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`th input[aria-label^="Column name ${CSS.escape(c.label)}."]`)?.focus());
+                      }}
+                    />
                     <button className="th-del" aria-label={`Delete column ${c.label}`} onClick={() => removeColumn(c)}>×</button>
                   </div>
                 </th>
@@ -110,7 +154,7 @@ export function Grid() {
       </div>
       </div>
       <p className="muted small" style={{ marginTop: 8 }}>
-        Voice fills the highlighted row and moves down. Click any cell or column name to edit it; × deletes a column. Custom columns fill by voice too: a column named "Operator" picks up "operator Ramesh".
+        Voice fills the highlighted row and moves down. Click any cell or column name to edit it; drag ⋮⋮ to move a column; × deletes it. Custom columns fill by voice too: a column named "Operator" picks up "operator Ramesh".
       </p>
     </section>
   );

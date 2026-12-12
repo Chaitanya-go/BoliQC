@@ -12,7 +12,7 @@ export const MISHEARINGS: Record<string, string> = {
   // OD
   audi: 'od', audie: 'od', body: 'od', odie: 'od', oddie: 'od', outar: 'outer',
   // length / depth
-  lenght: 'length', lengh: 'length', lent: 'length', dept: 'depth', death: 'depth', deapth: 'depth', debt: 'depth',
+  lenght: 'length', lengh: 'length', lent: 'length', dept: 'depth', death: 'depth', deapth: 'depth', debt: 'depth', dep: 'depth', deb: 'depth',
   // width
   widh: 'width', vidth: 'width', wedth: 'width', widths: 'width', wirth: 'width',
   // lot / batch
@@ -95,6 +95,9 @@ function ownSpelling(w: string, own: Set<string>): string | undefined {
   return hits.length === 1 ? hits[0] : undefined;
 }
 
+/** How Chrome en-IN writes "paanch" (5) right after "machine": "machine parts", "machine pass". */
+const PAANCH_SOUNDALIKES = new Set(['parts', 'pass', 'paas', 'pas', 'punch', 'panch', 'paanchh', 'pach', 'parse', 'pants']);
+
 /** Heard instead of "batch" when a number follows: "machine 5 bag 412", "machine 3 bad 409". */
 const BATCH_BEFORE_NUMBER = new Set(['bag', 'bags', 'bad', 'back', 'batches']);
 
@@ -103,6 +106,13 @@ export function fixMishearings(cleaned: string): string {
   if (!words.length) return cleaned;
   const own = factoryWords();
   const startsWithDigit = (w: string | undefined) => /^\d/.test(w ?? '');
+
+  // 0. "ekso", "paanchso": Sarvam writes "sau" joined to the digit before it
+  words = words.flatMap((w) => {
+    const m = /^([a-z]+?)(so|sau)$/.exec(w);
+    const n = m ? NUMBER_WORDS[m[1]] : undefined;
+    return m && n !== undefined && n >= 1 && n <= 9 ? [m[1], 'sau'] : [w];
+  });
 
   // 1. word-level fixes (the factory's own words first, then known mishearings)
   words = words.map((w) => ownSpelling(w, own) ?? w);
@@ -120,6 +130,33 @@ export function fixMishearings(cleaned: string): string {
   // "machine se awaaz aa rahi hai" (Hindi "from the machine") must not change the machine.
   const hasReading = words.some((w) => /^\d+\.\d+$/.test(w));
   words = words.map((w, i) => ((w === 'se' || w === 'say') && hasReading && i > 0 && words[i - 1] === 'machine' ? '6' : w));
+
+  // "machine paanch": Chrome en-IN writes paanch as "parts", "pass", "punch". Right after "machine" these
+  // words mean nothing else, so read them as 5. Bare "part" only when no number follows
+  // ("machine part lot 512"); "machine part 1" may be a lost number before "part 1", so that still asks.
+  const MACHINE_WORDS = new Set(['machine', 'mc', 'cnc', 'vmc']);
+  words = words.map((w, i) => (i > 0 && MACHINE_WORDS.has(words[i - 1])
+    && (PAANCH_SOUNDALIKES.has(w) || (w === 'part' && !startsWithDigit(words[i + 1]) && NUMBER_WORDS[words[i + 1] ?? ''] === undefined)) ? '5' : w));
+  // "machine 3 not 409": "lot" heard as "not" between the machine number and the lot number
+  words = words.map((w, i) => (w === 'not' && i >= 2 && MACHINE_WORDS.has(words[i - 2]) && startsWithDigit(words[i - 1]) && startsWithDigit(words[i + 1]) ? 'lot' : w));
+
+  // "machine 3409 part 2": the word "lot" was swallowed and the two numbers ran together. Machine
+  // numbers are small, lots are three digits: split it back, but only when no lot was said.
+  const LOT_WORDS = new Set(['lot', 'batch']);
+  if (!words.some((w) => LOT_WORDS.has(w))) {
+    words = words.flatMap((w, i) => {
+      const m = i > 0 && MACHINE_WORDS.has(words[i - 1]) ? /^(\d{1,2})(\d{3})$/.exec(w) : null;
+      return m && m[1] !== '0' ? [String(Number(m[1])), 'lot', m[2]] : [w];
+    });
+    // "machine 3 part 409": a three-digit "part" right after the machine number is the lot
+    words = words.map((w, i) => (w === 'part' && i >= 2 && MACHINE_WORDS.has(words[i - 2]) && startsWithDigit(words[i - 1]) && /^\d{3}$/.test(words[i + 1] ?? '') ? 'lot' : w));
+  }
+
+  // "lot 4 or 9": Chrome writes the "oh" of "four oh nine" as "or". Between two digits right after
+  // a lot / machine word it is a zero ("lot 409"), never the word "or".
+  const digitish = (w: string | undefined) => w !== undefined && (isDigit(w) || (NUMBER_WORDS[w] !== undefined && NUMBER_WORDS[w] <= 9));
+  words = words.map((w, i) => (w === 'or' && i >= 2 && ID_KEYWORDS.has(words[i - 2]) && digitish(words[i - 1]) && digitish(words[i + 1])
+    ? (isDigit(words[i - 1]) && isDigit(words[i + 1]) ? '0' : 'oh') : w));
 
   // 3. spelled-out digits: "batch 4 0 9" -> "batch 409" (after an ID word, or any run of 3+)
   const out: string[] = [];

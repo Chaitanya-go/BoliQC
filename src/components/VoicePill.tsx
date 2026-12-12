@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { bindMicMute, handleUtterance } from '../controller';
-import { SpeechInput, deviceInfo, speechBrowserIssue, type ListenState } from '../voice/speech';
+import { SpeechInput, deviceInfo, speechBrowserIssue, type ListenState, type SpeechCallbacks, type VoiceInput } from '../voice/speech';
+import { SarvamInput } from '../voice/sarvam';
+import { getTemplate } from '../engine';
+import { factoryPhrases } from '../engine/templates';
 import { AudioClipRecorder } from '../voice/recorder';
 import { HeardLine } from './SidePanel';
 import { ChevronUpIcon, LockIcon, MicIcon, SpeakerIcon, SpeakerOffIcon, StopIcon, UnlockIcon } from './Icons';
 import { pickVoice } from '../voice/feedback';
 
 const LOCK_DISTANCE = 60; // px to slide up before the mic locks (like a WhatsApp voice note)
+
+/** The template's and the factory's own dimension words: Sarvam is biased towards them. */
+function shopKeyterms(): string[] {
+  const t = getTemplate(useStore.getState().templateId);
+  const words = [...t.specs.map((s) => s.label.replace(/[^\p{L}\p{N} ]/gu, '').trim()), ...factoryPhrases().map(([p]) => p)];
+  return [...new Set(words.filter(Boolean))].slice(0, 20);
+}
 
 /**
  * Floating voice pill, shown over every view.
@@ -35,25 +45,37 @@ export function VoicePill() {
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [drag, setDrag] = useState(0);
-  const speech = useRef<SpeechInput | null>(null);
   const recorder = useRef(new AudioClipRecorder());
   const startY = useRef<number | null>(null);
   const [hearing, setHearing] = useState(false);
   // Opening the mic twice (speech + audio-proof recorder) starves speech recognition on phones and
   // some headsets: the mic shows active but nothing is heard. Phones never record; desktops stop
   // recording by themselves the first time speech hears nothing while the recorder is on.
+  // (The Sarvam engine records the line itself, so it never needs the second recorder.)
   const proofOff = useRef(deviceInfo().mobile);
-  const browserIssue = speechBrowserIssue();
-  const supported = !browserIssue;
   const log = (message: string) => useStore.getState().logSpeech({ raw: '(mic)', source: 'voice', status: 'ERROR', message });
+  const showError = (m: string, ms = 6000) => { setError(m); setTimeout(() => setError(null), ms); };
 
-  if (!speech.current) {
-    speech.current = new SpeechInput({
+  // which engine is listening: Sarvam when picked and this server has its key, else Chrome
+  const engine = useStore((s) => s.engine);
+  const sttReady = useStore((s) => s.sttReady);
+  const sttFallback = useStore((s) => s.sttFallback);
+  const useSarvam = engine === 'sarvam' && sttReady === true && !sttFallback;
+  const sarvamActive = () => { const s = useStore.getState(); return s.engine === 'sarvam' && s.sttReady === true && !s.sttFallback; };
+  const browserIssue = useSarvam ? (typeof navigator !== 'undefined' && navigator.mediaDevices ? null : 'This browser has no microphone access. Demo phrases work everywhere.') : speechBrowserIssue();
+  const supported = !browserIssue;
+
+  const chrome = useRef<SpeechInput | null>(null);
+  const sarvam = useRef<SarvamInput | null>(null);
+  const input = (): VoiceInput => (sarvamActive() ? sarvam.current! : chrome.current!);
+
+  if (!chrome.current) {
+    const callbacks: SpeechCallbacks = {
       onInterim: setInterim,
-      onFinal: async (text, alternatives) => {
+      onFinal: async (text, alternatives, own) => {
         setInterim('');
-        // never let the audio clip hold up the reading: give the recorder at most 800 ms
-        const clip = await Promise.race([
+        // Sarvam hands over the clip it transcribed; with Chrome, cut the proof recorder (at most 800 ms)
+        const clip = own ?? await Promise.race([
           recorder.current.cut().catch(() => null),
           new Promise<null>((r) => setTimeout(() => r(null), 800)),
         ]);
@@ -66,51 +88,79 @@ export function VoicePill() {
       onState: (s) => {
         setState(s);
         useStore.getState().setListenState(s);
-        if (s === 'idle') setTimeout(() => speech.current?.current === 'idle' && recorder.current.stop(), 1500);
+        if (s === 'idle') setTimeout(() => input().current === 'idle' && recorder.current.stop(), 1500);
       },
       onError: (m) => {
-        setError(m);
-        setTimeout(() => setError(null), 6000);
+        showError(m);
         useStore.getState().logSpeech({ raw: '(no text)', source: 'voice', status: 'ERROR', message: m });
       },
       onHearing: setHearing,
-      onAudioStart: () => { if (!proofOff.current) void recorder.current.start(); },
+      onAudioStart: () => { if (!proofOff.current && !sarvamActive()) void recorder.current.start(); },
       onSilent: () => {
         if (recorder.current.active) {
           // the recorder is probably holding the mic: give it back to speech recognition
           recorder.current.stop();
           proofOff.current = true;
           log('Mic was open but silent, so audio proof is off on this device (text hash instead). Listening again.');
-          speech.current?.restart();
+          chrome.current?.restart();
           return;
         }
         const m = 'Mic is on but the browser hears no sound. Check the mic is not muted and the right one is picked (lock icon in the address bar → Site settings, and Windows Sound → Input).';
-        setError(m);
-        setTimeout(() => setError(null), 9000);
+        showError(m, 9000);
         log(m);
       },
+      // Sarvam can't be reached (no key, server down, offline): carry on with Chrome in the same mode
+      onUnavailable: (reason) => {
+        const mode = sarvam.current?.current ?? 'idle';
+        sarvam.current?.stop();
+        useStore.getState().setSttFallback(reason);
+        const m = `Sarvam unavailable (${reason}). Switched to Chrome speech: say the last line again.`;
+        showError(m, 9000);
+        log(m);
+        if (mode !== 'idle') chrome.current?.start(mode);
+      },
+    };
+    chrome.current = new SpeechInput(callbacks);
+    sarvam.current = new SarvamInput(callbacks, {
+      keyterms: shopKeyterms,
+      onUsage: (sec) => useStore.getState().addSarvamUsage(sec),
+      // Silero couldn't load (offline on first use, old browser): lines are cut by loudness instead
+      onCutter: (_c, reason) => log(`Speech detector unavailable (${reason}): cutting lines by loudness instead. Noise may be sent to Sarvam.`),
     });
   }
 
-  useEffect(() => { bindMicMute((m) => speech.current?.setMuted(m)); }, []);
-  useEffect(() => { if (speech.current) speech.current.lang = lang; }, [lang]);
+  // does this server have a Sarvam key? (a static host answers with the page itself: that's a no)
+  useEffect(() => {
+    fetch('/api/stt').then((r) => r.json()).then((j) => useStore.getState().setSttReady(!!j?.ready)).catch(() => useStore.getState().setSttReady(false));
+  }, []);
+  // switching engine while listening: stop the one that was listening
+  const lastKind = useRef(useSarvam);
+  useEffect(() => {
+    if (lastKind.current === useSarvam) return;
+    const prev = lastKind.current ? sarvam.current : chrome.current;
+    if (prev && prev.current !== 'idle') { prev.stop(); recorder.current.stop(); setInterim(''); }
+    lastKind.current = useSarvam;
+  }, [useSarvam]);
+
+  useEffect(() => { bindMicMute((m, prompt) => input().setMuted(m, prompt)); }, []);
+  useEffect(() => { if (chrome.current) chrome.current.lang = lang; }, [lang]);
 
   const begin = (mode: 'hold' | 'locked') => {
     setError(null);
-    speech.current!.start(mode);
+    input().start(mode);
   };
-  const lock = () => speech.current!.lock();
-  const release = () => speech.current!.release();
-  const stop = () => { speech.current!.stop(); recorder.current.stop(); setInterim(''); };
+  const lock = () => input().lock();
+  const release = () => input().release();
+  const stop = () => { input().stop(); recorder.current.stop(); setInterim(''); };
 
   // spacebar = push-to-talk, L while holding = lock (ignored while typing in a cell)
   useEffect(() => {
     const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
-      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && speech.current!.current === 'idle') begin('hold'); }
-      if (e.code === 'KeyL' && speech.current!.current === 'hold') lock();
-      if (e.code === 'Escape' && speech.current!.current !== 'idle') stop();
+      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && input().current === 'idle') begin('hold'); }
+      if (e.code === 'KeyL' && input().current === 'hold') lock();
+      if (e.code === 'Escape' && input().current !== 'idle') stop();
     };
     const up = (e: KeyboardEvent) => { if (!typing(e) && e.code === 'Space') release(); };
     window.addEventListener('keydown', down);
@@ -129,7 +179,7 @@ export function VoicePill() {
     if (startY.current === null) return;
     const dy = Math.max(0, startY.current - e.clientY);
     setDrag(dy);
-    if (dy >= LOCK_DISTANCE && speech.current!.current === 'hold') { lock(); startY.current = null; setDrag(0); }
+    if (dy >= LOCK_DISTANCE && input().current === 'hold') { lock(); startY.current = null; setDrag(0); }
   };
   const onPointerUp = () => {
     if (startY.current !== null) release();
@@ -141,7 +191,7 @@ export function VoicePill() {
     ? `${browserIssue} · demo phrases work everywhere`
     : state !== 'idle' && hearing ? 'Hearing you…'
     : state === 'hold' ? 'Listening… release to send · slide up to lock'
-    : state === 'locked' ? `Hands-free patrol · ${lang} · pause after each reading`
+    : state === 'locked' ? `Hands-free patrol · ${useSarvam ? 'Sarvam' : `Chrome ${lang}`} · pause after each reading`
     : pending ? 'Waiting: say "haan" or the right number'
     : 'Hold to talk (or spacebar) · slide up or press Lock for hands-free';
 

@@ -11,3 +11,5 @@ dist
 .vscode/
 # submission material (deck, video script) is kept outside the repo
 pitch-deck/
+# voice recordings and Sarvam test results stay on this computer
+research/clips/
