@@ -4,6 +4,7 @@ import { currentColumns, useStore } from '../store';
 import { copyTSV, downloadXLSX } from '../sheet/export';
 import { CheckIcon, CopyIcon, DownloadIcon, LinkIcon, MicIcon, MicOffIcon, MonitorIcon, TableIcon } from './Icons';
 import { padded } from './rows';
+import { HELP_SEEN_KEY, HelpCard } from './HelpCard';
 
 function useAgo(ts: number | null) {
   const [, tick] = useState(0);
@@ -35,6 +36,8 @@ export function TopBar() {
   const template = getTemplate(templateId);
   const ago = useAgo(savedAt);
   const [copied, setCopied] = useState(false);
+  // the card opens by itself on a browser that has never seen BoliQC (a mentor's first visit)
+  const [help, setHelp] = useState(() => { try { return !localStorage.getItem(HELP_SEEN_KEY); } catch { return false; } });
 
   return (
     <header className="topbar">
@@ -81,6 +84,8 @@ export function TopBar() {
           <button className={lang === 'hi-IN' ? 'on' : ''} onClick={() => setLang('hi-IN')} title="Hindi recogniser (Devanagari output is normalised)">hi-IN</button>
         </div>
       )}
+      <button className="help-btn" onClick={() => setHelp(true)} title="What BoliQC does, how to speak to it, and phrases to try">How to use</button>
+      {help && <HelpCard onClose={() => setHelp(false)} />}
       <select aria-label="Colour theme" className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as typeof theme)} title="Light is easiest to read under bright shop lighting">
         <option value="light">Light</option>
         <option value="dark">Dark</option>

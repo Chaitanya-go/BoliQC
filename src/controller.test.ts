@@ -520,3 +520,33 @@ describe('drawing check ("check digits"): readings the drawing makes unlikely ar
     expect(rows()).toEqual(['OD 56.20 REWORK (auto)']);
   });
 });
+
+describe('"How to use" card: every Try phrase does what the card says', () => {
+  it('in order, from a fresh sheet', async () => {
+    const { TRY } = await import('./components/HelpCard');
+    useStore.getState().clearSheet();
+    useStore.getState().setDraft(null);
+    useStore.getState().setPending(null);
+    useStore.setState({ speechLog: [], alerts: [] });
+    useStore.getState().setCtx({ machine: undefined, lot: undefined, part: undefined });
+    const status: Record<string, string> = {};
+    for (const t of TRY) {
+      handleUtterance(t.say, 'demo');
+      status[t.group] = `${useStore.getState().heard?.status}: ${useStore.getState().heard?.message}`;
+      if (t.group === 'Misheard number') handleUtterance('haan', 'demo');
+    }
+    expect(status['Start']).toMatch(/CNC-03 · Lot B409 · Part 1/);
+    expect(status['A reading']).toMatch(/Bore Ø 42.03 → PASS/);
+    expect(status['In English']).toMatch(/OD 56.02 → PASS/);
+    expect(status['Change your mind']).toMatch(/Depth 15.02/);
+    expect(status['Out of spec']).toMatch(/Bore Ø 42.08 → FAIL/);
+    expect(status['Misheard number']).toMatch(/Did you mean 42.08\?/);
+    expect(status['Fix a logged row']).toMatch(/Corrected Row \d+: Bore Ø 42.08 → 42.04 → PASS/);
+    expect(status['Undo']).toMatch(/deleted/);
+    expect(status['Visual defect']).toMatch(/Scratch logged as FAIL/);
+    expect(status['Chatter']).toMatch(/^IGNORED/);
+    const rows = currentRows(useStore.getState()).filter((r) => r.cells.actual).map((r) => `${r.cells.dimension} ${r.cells.actual}`);
+    expect(rows).toEqual(expect.arrayContaining(['Length 120.05', 'Depth 15.02']));
+    expect(useStore.getState().alerts.some((a) => /Tool offset check karo/.test(a.text))).toBe(true);
+  });
+});

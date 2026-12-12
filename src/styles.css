@@ -320,3 +320,27 @@ table.grid { border-collapse: collapse; table-layout: fixed; width: max-content;
   .dims-table td:nth-child(2) { grid-column: 1 / -1; }
   .dims-table input.num, .dims-table input.unit { width: 100%; }
 }
+
+/* ── How to use card ───────────────────────────────────────────────── */
+.help-dialog { width: min(920px, calc(100vw - 32px)); display: flex; flex-direction: column; }
+.help-dialog[open] { display: flex; }
+.help-body { overflow: auto; padding: 18px 22px 6px; }
+.help-head h2 { margin: 0 0 6px; font-size: 18px; }
+.help-head p { margin: 0 0 4px; line-height: 1.55; max-width: 80ch; color: var(--text-2); }
+.help-section { margin-top: 14px; }
+.help-section h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
+.help-steps { margin: 0; padding-left: 20px; line-height: 1.6; }
+.help-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.help-table th { text-align: left; font-weight: 600; white-space: nowrap; padding: 5px 10px 5px 0; vertical-align: top; }
+.help-table td { padding: 5px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+.help-table tr:first-child td { border-top: 0; }
+.help-say { font-family: var(--mono); color: var(--info-fg); white-space: nowrap; }
+.help-try { height: 26px; padding: 0 12px; font-size: 12px; border-color: var(--info-bd); color: var(--info-fg); background: var(--info-bg); font-weight: 600; }
+.help-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.help-list { margin: 0; padding-left: 18px; line-height: 1.55; font-size: 13px; }
+.help-list li { margin-bottom: 3px; }
+@media (max-width: 760px) {
+  .help-cols { grid-template-columns: 1fr; }
+  .help-say { white-space: normal; }
+  .help-table th { white-space: normal; }
+}
