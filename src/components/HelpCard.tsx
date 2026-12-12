@@ -16,7 +16,7 @@ export const TRY: Array<{ group: string; say: string; shows: string }> = [
   { group: 'Out of spec', say: 'part do bore 42.08', shows: 'FAIL, and a shift-lead alert: "Tool offset check karo"' },
   { group: 'Misheard number', say: 'bore 420.8', shows: '"Did you mean 42.08?" Then say haan, nahi, or the right number' },
   { group: 'Fix a logged row', say: 'arre nahi, bore 42.04', shows: 'The last Bore row of this part is corrected to 42.04 PASS (old value kept in the note)' },
-  { group: 'Undo', say: 'peeche hato', shows: 'The last voice row is removed (also "undo karo")' },
+  { group: 'Undo', say: 'peeche karo', shows: 'The last voice row is removed (also "undo karo")' },
   { group: 'Visual defect', say: 'scratch hai reject', shows: 'Visual → Scratch → FAIL (also burr, dent)' },
   { group: 'Chatter', say: 'chai le aao yaar', shows: 'Ignored: nothing is logged' },
 ];
@@ -83,7 +83,7 @@ export function HelpCard({ onClose }: { onClose: () => void }) {
               <li><b>Where:</b> machine, lot / batch, part</li>
               <li><b>What</b> ({template.name}): {template.specs.map((s) => `${s.label} ${formatSpec(s)}`).join(' · ')}. Your own names can be added under <i>Dimensions</i>.</li>
               <li><b>Result:</b> pass, fail, rework, reject. Not said? The drawing decides, marked "(auto)".</li>
-              <li><b>Answers:</b> haan, nahi, ruko · <b>Fix:</b> "arre nahi …" · <b>Undo:</b> peeche hato, undo karo</li>
+              <li><b>Answers:</b> haan, nahi, ruko · <b>Fix:</b> "arre nahi …" · <b>Undo:</b> peeche karo, undo karo</li>
               <li><b>Numbers:</b> Hindi or English, "point" for decimals, digit by digit is fine</li>
               <li><b>Extra columns:</b> add a column "Operator", then say "operator Ramesh"</li>
             </ul>
@@ -100,10 +100,25 @@ export function HelpCard({ onClose }: { onClose: () => void }) {
             </ul>
           </div>
         </section>
+
+        <section className="help-section">
+          <h3>On screen</h3>
+          <ul className="help-list help-grid">
+            <li><b>Sheet:</b> click any cell to edit by hand; <i>+ Column</i> adds your own column; drag ⋮⋮ to reorder columns</li>
+            <li><b>Dimensions:</b> your shop's own dimension names, the words inspectors say for them, and the drawing specs</li>
+            <li><b>Templates:</b> in-process CNC patrol, final visual check (PDI), incoming inspection (IQC)</li>
+            <li><b>Patrol mode:</b> big digits, readable from a distance on a tablet at the machine</li>
+            <li><b>Shift-lead alerts:</b> FAIL / REWORK, inspector-vs-drawing disagreements, and drift ("insert check karo")</li>
+            <li><b>Audit trail:</b> every row, correction and undo, with its time, hash and <i>Play clip</i></li>
+            <li><b>Speech:</b> Sarvam / Chrome switch, and today's Sarvam usage and cost in the footer</li>
+            <li><b>Export:</b> <i>.xlsx</i> with an audit sheet, or <i>Copy for Sheets</i></li>
+          </ul>
+        </section>
       </div>
       <footer className="dims-foot">
         <span className="muted small">Open this again any time: <b>How to use</b> in the top bar.</span>
         <span className="spacer" />
+        <button type="button" onClick={() => window.print()} title="Prints this card on one A4 page (the Try buttons are left out)">Print (A4)</button>
         <form method="dialog"><button className="primary" autoFocus>Start</button></form>
       </footer>
     </dialog>

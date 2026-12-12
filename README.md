@@ -75,7 +75,7 @@ Everything below works today in the live demo.
 - Correct a logged row by voice: "arre nahi, length 119.08" fixes the last Length row of this part ("nahi, 15.02" alone fixes the last row); the old value stays in the note and the audit trail
 - A **How to use** card (top bar; opens by itself on a first visit): what BoliQC does, how to speak to it, and phrases with a Try button that run through the same engine as the mic. A test checks every phrase does what the card says
 - Drawing check, like check digits in warehouse voice picking: a reading with more decimals than the gauge shows, or far outside the tolerance, is read back instead of logged
-- Voice undo: "peeche hato" or "undo" deletes the last voice row (again for the one before); rows typed by hand are never touched, and the deletion is kept in the audit trail
+- Voice undo: "peeche karo" or "undo karo" deletes the last voice row (again for the one before); rows typed by hand are never touched, and the deletion is kept in the audit trail
 - Custom columns are filled by voice too: a column named "Operator" picks up "operator Suresh"
 - Every reading gets a timestamp and a SHA-256 hash of the spoken audio (audit sidecar)
 - A speech log of the last 10 minutes shows what was heard and what happened to it

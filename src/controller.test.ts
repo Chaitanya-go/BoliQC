@@ -415,7 +415,7 @@ describe('first complete test: Chrome text from 11 Dec', () => {
   });
 });
 
-describe('voice undo: "peeche hato" / "undo"', () => {
+describe('voice undo: "peeche karo" / "undo karo"', () => {
   const rows = () => currentRows(useStore.getState()).filter((r) => r.cells.actual).map((r) => `${r.cells.dimension} ${r.cells.actual}`);
   const say = (...clips: string[]) => clips.forEach((c) => handleUtterance(c, 'voice'));
 
@@ -427,9 +427,9 @@ describe('voice undo: "peeche hato" / "undo"', () => {
     useStore.getState().setCtx({ machine: 'CNC-03', lot: 'B409', part: 1 });
   });
 
-  it('"peeche hato" deletes the last row, "undo" the one before; the next reading reuses the space', () => {
+  it('"peeche karo" deletes the last row, "undo" the one before; the next reading reuses the space', () => {
     say('bore 42.03', 'OD 56.02', 'length 120.05');
-    say('peeche hato');
+    say('peeche karo');
     expect(rows()).toEqual(['Bore Ø 42.03', 'OD 56.02']);
     expect(useStore.getState().heard?.message).toMatch(/Row 3 deleted: Length 120\.05/);
     say('Undo.');
@@ -438,9 +438,9 @@ describe('voice undo: "peeche hato" / "undo"', () => {
     expect(currentRows(useStore.getState())[1].cells.dimension).toBe('Depth');
   });
 
-  it('Chrome spellings and Devanagari work: "Piche hato", "arre pichla hatao", "पीछे हटो"', () => {
+  it('Chrome spellings, Devanagari and the old word work: "Piche karo", "पीछे करो", "peeche hato"', () => {
     say('bore 42.03', 'OD 56.02', 'length 120.05');
-    say('Piche hato', 'arre pichla hatao', 'पीछे हटो');
+    say('Piche karo.', 'पीछे करो', 'peeche hato');
     expect(rows()).toEqual([]);
   });
 

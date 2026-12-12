@@ -8,7 +8,7 @@ const SARVAM_URL = 'https://api.sarvam.ai/speech-to-text';
 export const BASE_KEYTERMS = [
   'machine', 'lot', 'batch', 'part', 'bore', 'OD', 'length', 'depth', 'width', 'point',
   'pass', 'fail', 'rework', 'reject', 'scratch', 'burr', 'dent', 'kharoch',
-  'haan', 'nahi', 'ruko', 'undo', 'peeche hato',
+  'haan', 'nahi', 'ruko', 'undo', 'peeche karo',
 ];
 /** A line is at most ~15 s of 16 kHz WAV (~0.5 MB); refuse anything far larger. */
 const MAX_BYTES = 2_000_000;

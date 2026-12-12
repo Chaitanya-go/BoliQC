@@ -226,9 +226,11 @@ function correctLoggedRow(text: string, source: Row['source'], clip: Blob | null
  */
 const UNDO_PHRASES = new Set([
   'undo', 'undo karo', 'undo kar do', 'undo it',
+  // "peeche karo" is the word to teach; "peeche hato" keeps working
+  'peeche karo', 'piche karo', 'pichhe karo', 'peechhe karo', 'peche karo', 'pichey karo', 'peeche kar do', 'piche kar do',
   'peeche hato', 'piche hato', 'pichhe hato', 'peechhe hato', 'peche hato', 'pichey hato', 'peeche hatao', 'piche hatao',
   'pichla hatao', 'pichhla hatao', 'pichle hatao', 'pichla hata do', 'pichla delete', 'last delete', 'delete last', 'delete last entry',
-  'पीछे हटो', 'पिछे हटो', 'पीछे हटाओ', 'पिछला हटाओ', 'अनडू', 'अन्डू',
+  'पीछे करो', 'पिछे करो', 'पीछे कर दो', 'पीछे हटो', 'पिछे हटो', 'पीछे हटाओ', 'पिछला हटाओ', 'अनडू', 'अन्डू',
 ]);
 const UNDO_FILLERS = /^(arre|are|arey|oh|acha|achha|accha|ok|okay|please|bhai)\s+|\s+(please|karo|bhai|na)$/g;
 function isUndo(text: string): boolean {
@@ -324,7 +326,7 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
   const display = tokenize(text).map((t) => ({ text: t.text, struck: false }));
   const log = (status: Parameters<typeof s.logSpeech>[0]['status'], message: string) => s.logSpeech({ raw: text, source, status, message });
 
-  // "peeche hato" / "undo": take back the last voice row
+  // "peeche karo" / "undo karo": take back the last voice row
   if (isUndo(text)) {
     if (s.pending) {
       // a reading still waiting for "haan" is the last one: drop it

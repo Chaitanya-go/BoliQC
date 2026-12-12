@@ -344,3 +344,25 @@ table.grid { border-collapse: collapse; table-layout: fixed; width: max-content;
   .help-say { white-space: normal; }
   .help-table th { white-space: normal; }
 }
+.help-grid { columns: 2; column-gap: 20px; }
+.help-grid li { break-inside: avoid; }
+@media (max-width: 760px) { .help-grid { columns: 1; } }
+
+/* Print (A4): only the card, on one page, without the Try buttons */
+@media print {
+  @page { size: A4; margin: 11mm 12mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .app > *:not(.topbar), .topbar > *:not(.help-dialog), .dims-foot { display: none !important; }
+  .topbar { display: block !important; position: static !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+  .help-dialog { position: static !important; display: block !important; width: auto !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; outline: none !important; overflow: visible !important; box-shadow: none !important; background: #fff !important; color: #000 !important; }
+  .help-dialog::backdrop { display: none; }
+  .help-body { overflow: visible !important; padding: 0 2mm !important; font-size: 10.5px; }
+  .help-head h2 { font-size: 17px; }
+  .help-head p, .help-list, .help-steps { font-size: 10.5px; line-height: 1.4; color: #000; }
+  .help-section { margin-top: 9px; break-inside: avoid; }
+  .help-table { font-size: 10.5px; }
+  .help-table td, .help-table th { padding: 3px 6px 3px 0; }
+  .help-table td:last-child { display: none; }
+  .help-say { color: #1d4ed8; }
+  .muted { color: #333 !important; }
+}
