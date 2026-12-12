@@ -232,7 +232,7 @@ const UNDO_PHRASES = new Set([
   'pichla hatao', 'pichhla hatao', 'pichle hatao', 'pichla hata do', 'pichla delete', 'last delete', 'delete last', 'delete last entry',
   'पीछे करो', 'पिछे करो', 'पीछे कर दो', 'पीछे हटो', 'पिछे हटो', 'पीछे हटाओ', 'पिछला हटाओ', 'अनडू', 'अन्डू',
 ]);
-const UNDO_FILLERS = /^(arre|are|arey|oh|acha|achha|accha|ok|okay|please|bhai)\s+|\s+(please|karo|bhai|na)$/g;
+const UNDO_FILLERS = /^(arre|are|arey|oh|acha|achha|accha|ok|okay|please|bhai)\s+|\s+(please|bhai|na)$/g; // not "karo": it is part of "peeche karo"
 function isUndo(text: string): boolean {
   let t = text.toLowerCase().replace(/[.,!?।"']/g, ' ').replace(/\s+/g, ' ').trim();
   for (let k = 0; k < 3; k++) t = t.replace(UNDO_FILLERS, '').trim();
