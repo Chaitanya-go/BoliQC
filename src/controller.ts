@@ -281,6 +281,36 @@ function lotRepair(text: string): string | null {
   return k === cur.length ? `B${n}` : null;
 }
 
+/** How speech engines write "inspector" (Latin and Devanagari). */
+const INSPECTOR_WORDS = new Set(['inspector', 'inspecter', 'inspektor', 'inspectar', 'insp', 'इंस्पेक्टर', 'इन्स्पेक्टर']);
+/** Words between "inspector" and the name: "inspector ka naam Chaitanya hai", "inspector is Ravi". */
+const NAME_FILLERS = new Set(['ka', 'ki', 'ke', 'naam', 'name', 'is', 'hai', 'hain', 'hoon', 'hu', 'mera', 'main', 'mai', 'का', 'नाम', 'है']);
+/** A name stops at the first word that belongs to a reading. */
+const READING_WORDS = new Set(['machine', 'mc', 'cnc', 'vmc', 'lot', 'batch', 'part', 'bore', 'od', 'id', 'length', 'depth', 'width', 'pass', 'fail', 'rework', 'reject', 'and', 'aur', 'hai', 'hoon', 'hu']);
+
+/**
+ * "Inspector Chaitanya." / "inspector ka naam Ravi Kumar hai, machine teen…" -> the name, and what's
+ * left of the line. Only when "inspector" opens the line (after fillers like "main" / "mera"), so
+ * "the inspector said 42" in talk doesn't rename anyone. null = not an inspector line.
+ */
+function takeInspector(text: string): { name: string | null; rest: string } | null {
+  const words = text.replace(/[,.।!?]/g, ' ').split(/\s+/).filter(Boolean);
+  let i = 0;
+  while (i < words.length && NAME_FILLERS.has(words[i].toLowerCase())) i++;
+  if (i >= words.length || !INSPECTOR_WORDS.has(words[i].toLowerCase())) return null;
+  i++;
+  while (i < words.length && NAME_FILLERS.has(words[i].toLowerCase())) i++;
+  const name: string[] = [];
+  while (i < words.length && name.length < 3) {
+    const w = words[i];
+    if (READING_WORDS.has(w.toLowerCase()) || /\d/.test(w)) break;
+    name.push(/^[a-z]/i.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w);
+    i++;
+  }
+  while (i < words.length && NAME_FILLERS.has(words[i].toLowerCase())) i++;
+  return { name: name.length ? name.join(' ') : null, rest: words.slice(i).join(' ') };
+}
+
 const SCORE: Record<string, number> = { LOGGED: 5, NEEDS_CONFIRMATION: 3, CONTEXT_SET: 2, NEEDS_CLARIFICATION: 1, IGNORED: 0 };
 
 /**
@@ -308,6 +338,22 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
     ? bestGuess([transcript, ...alternatives], s.templateId, patrolContext(), liveDraft(), s.pending?.result ?? null)
     : transcript.trim();
   if (!text) return;
+
+  // "inspector Chaitanya": who is inspecting. Fills the Inspector column of every row logged from now on.
+  const who = takeInspector(text);
+  if (who) {
+    if (who.name) {
+      s.setCtx({ inspector: who.name });
+      const message = `Inspector: ${who.name}. Every row from now on carries this name.`;
+      s.setHeard({ display: tokenize(text).map((t) => ({ text: t.text, struck: false })), status: 'CONTEXT_SET', message, chips: [{ text: who.name }] });
+      s.logSpeech({ raw: text, source, status: 'CONTEXT_SET', message });
+      playEarcon('pass');
+    }
+    // "inspector Chaitanya, machine teen lot 409 …": the rest of the breath is handled as usual
+    if (who.rest) handleUtterance(who.rest, source, clip);
+    return;
+  }
+
   // several readings in one breath (hands-free in noise): one row each, in order
   const pieces = splitReadings(text);
   if (pieces.length > 1) {

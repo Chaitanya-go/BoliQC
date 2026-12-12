@@ -535,6 +535,7 @@ describe('"How to use" card: every Try phrase does what the card says', () => {
       status[t.group] = `${useStore.getState().heard?.status}: ${useStore.getState().heard?.message}`;
       if (t.group === 'Misheard number') handleUtterance('haan', 'demo');
     }
+    expect(status['Who']).toMatch(/Inspector: Ramesh/);
     expect(status['Start']).toMatch(/CNC-03 · Lot B409 · Part 1/);
     expect(status['A reading']).toMatch(/Bore Ø 42.03 → PASS/);
     expect(status['In English']).toMatch(/OD 56.02 → PASS/);
@@ -548,5 +549,45 @@ describe('"How to use" card: every Try phrase does what the card says', () => {
     const rows = currentRows(useStore.getState()).filter((r) => r.cells.actual).map((r) => `${r.cells.dimension} ${r.cells.actual}`);
     expect(rows).toEqual(expect.arrayContaining(['Length 120.05', 'Depth 15.02']));
     expect(useStore.getState().alerts.some((a) => /Tool offset check karo/.test(a.text))).toBe(true);
+  });
+});
+
+describe('"inspector <name>" fills the Inspector column', () => {
+  const say = (...clips: string[]) => clips.forEach((c) => handleUtterance(c, 'voice'));
+  beforeEach(() => {
+    useStore.getState().clearSheet();
+    useStore.getState().setDraft(null);
+    useStore.getState().setPending(null);
+    useStore.getState().setCtx({ machine: 'CNC-03', lot: 'B409', part: 1, inspector: '' });
+  });
+  const lastRow = () => currentRows(useStore.getState()).filter((r) => r.cells.actual).slice(-1)[0].cells;
+
+  it('"Inspector Chaitanya." sets the name, and the next rows carry it', () => {
+    say('Inspector Chaitanya.');
+    expect(useStore.getState().ctx.inspector).toBe('Chaitanya');
+    expect(useStore.getState().heard?.message).toMatch(/Inspector: Chaitanya/);
+    say('bore 42.03');
+    expect(lastRow()).toMatchObject({ inspector: 'Chaitanya', actual: '42.03' });
+  });
+
+  it('"inspector ka naam Ravi Kumar hai" -> Ravi Kumar', () => {
+    say('inspector ka naam ravi kumar hai');
+    expect(useStore.getState().ctx.inspector).toBe('Ravi Kumar');
+  });
+
+  it('name and a reading in one breath: both happen', () => {
+    say('inspector Chaitanya machine teen lot chaar sau nau part ek bore bayalis point zero teen pass');
+    expect(lastRow()).toMatchObject({ inspector: 'Chaitanya', machine: 'CNC-03', lot: 'B409', actual: '42.03', status: 'PASS' });
+  });
+
+  it('Devanagari (hi-IN): "इंस्पेक्टर चैतन्य"', () => {
+    say('इंस्पेक्टर चैतन्य');
+    expect(useStore.getState().ctx.inspector).toBe('चैतन्य');
+  });
+
+  it('talk that only mentions an inspector renames nobody', () => {
+    say('Inspector Chaitanya');
+    say('the inspector said it is fine');
+    expect(useStore.getState().ctx.inspector).toBe('Chaitanya');
   });
 });

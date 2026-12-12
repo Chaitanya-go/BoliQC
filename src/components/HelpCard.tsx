@@ -8,6 +8,7 @@ export const HELP_SEEN_KEY = 'boliqc-help-seen';
 
 /** What to say, what happens. `say` is what the Try button sends through the same engine as the mic. */
 export const TRY: Array<{ group: string; say: string; shows: string }> = [
+  { group: 'Who', say: 'inspector Ramesh', shows: 'Fills the Inspector column of every row from now on' },
   { group: 'Start', say: 'machine teen lot chaar sau nau part ek', shows: 'Now inspecting CNC-03 · Lot B409 · Part 1' },
   { group: 'A reading', say: 'bore bayalis point zero teen pass', shows: 'Bore Ø 42.03 → PASS, row filled' },
   { group: 'In English', say: 'OD fifty six point zero two', shows: 'OD 56.02: the result comes from the drawing (PASS)' },
@@ -80,7 +81,7 @@ export function HelpCard({ onClose }: { onClose: () => void }) {
           <div>
             <h3>Words it knows</h3>
             <ul className="help-list">
-              <li><b>Where:</b> machine, lot / batch, part</li>
+              <li><b>Who:</b> inspector + name · <b>Where:</b> machine, lot / batch, part</li>
               <li><b>What</b> ({template.name}): {template.specs.map((s) => `${s.label} ${formatSpec(s)}`).join(' · ')}. Your own names can be added under <i>Dimensions</i>.</li>
               <li><b>Result:</b> pass, fail, rework, reject. Not said? The drawing decides, marked "(auto)".</li>
               <li><b>Answers:</b> haan, nahi, ruko · <b>Fix:</b> "arre nahi …" · <b>Undo:</b> peeche karo, undo karo</li>
