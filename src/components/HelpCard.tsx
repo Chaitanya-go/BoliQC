@@ -16,7 +16,7 @@ export const TRY: Array<{ group: string; say: string; shows: string }> = [
   { group: 'Change your mind', say: 'depth 15.07 nahi ruko 15.02', shows: 'Only 15.02 is logged' },
   { group: 'Out of spec', say: 'part do bore 42.08', shows: 'FAIL, and a shift-lead alert: "Tool offset check karo"' },
   { group: 'Misheard number', say: 'bore 420.8', shows: '"Did you mean 42.08?" Then say haan, nahi, or the right number' },
-  { group: 'Fix a logged row', say: 'arre nahi, bore 42.04', shows: 'The last Bore row of this part is corrected to 42.04 PASS (old value kept in the note)' },
+  { group: 'Fix a logged row', say: 'arre nahi, bore 42.04', shows: 'The last Bore row of this part is corrected to 42.04 PASS (old value kept in the note). Works for a wrong machine, lot or part too: "arre nahi, machine chaar"' },
   { group: 'Undo', say: 'peeche karo', shows: 'The last voice row is removed (also "undo karo")' },
   { group: 'Visual defect', say: 'scratch hai reject', shows: 'Visual → Scratch → FAIL (also burr, dent)' },
   { group: 'Chatter', say: 'chai le aao yaar', shows: 'Ignored: nothing is logged' },

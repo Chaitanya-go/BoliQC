@@ -229,6 +229,69 @@ function correctLoggedRow(text: string, source: Row['source'], clip: Blob | null
 }
 
 /**
+ * "arre nahi, machine chaar" / "nahi, lot 410" / "nahi, part do" after readings were logged on the
+ * wrong machine, lot or part: fix those rows (the last row and the rows just before it on the same
+ * machine, lot and part, logged by voice in the last few minutes), and use the new values from now on.
+ * The old value stays in the note. Returns false if the line isn't such a fix.
+ */
+function correctLoggedContext(text: string, source: Row['source']): boolean {
+  const ex = extract(text);
+  const { machine, lot, part } = ex.slots;
+  if (machine === undefined && lot === undefined && part === undefined) return false;
+  if (ex.slots.value !== undefined || ex.slots.dimension !== undefined || ex.slots.defect !== undefined) return false;
+  if (ex.loose.some((n) => String(n.text).includes('.'))) return false;
+
+  const s = useStore.getState();
+  const now = Date.now();
+  const rows = currentRows(s);
+  const fresh = (r: Row) => r.cells.actual && r.source !== 'manual' && r.injectedAt && now - r.injectedAt < CORRECT_WINDOW_MS
+    && !(r.cells.status ?? '').startsWith('CONFIRM');
+  let last = -1;
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].cells.actual) { last = i; break; }
+  if (last < 0 || !fresh(rows[last])) return false;
+
+  // the rows logged on the same machine, lot and part, back to where that patrol stop began
+  const lc = rows[last].cells;
+  const same = (r: Row) => r.cells.machine === lc.machine && r.cells.lot === lc.lot && (part === undefined || r.cells.part === lc.part);
+  const targets: number[] = [];
+  for (let i = last; i >= 0 && targets.length < CORRECT_ROWS; i--) {
+    const r = rows[i];
+    if (!r.cells.actual) continue;
+    if (!fresh(r) || !same(r)) break;
+    targets.push(i);
+  }
+
+  const changes: Array<[keyof Cells & string, string]> = [];
+  if (machine !== undefined && machine !== lc.machine) changes.push(['machine', machine]);
+  if (lot !== undefined && lot !== lc.lot) changes.push(['lot', lot]);
+  if (part !== undefined && String(part) !== lc.part) changes.push(['part', String(part)]);
+  const label: Record<string, string> = { machine: 'machine', lot: 'lot', part: 'part' };
+  const was = changes.map(([k]) => `${label[k]} ${lc[k] ?? '—'}`).join(', ');
+  for (const i of targets) {
+    for (const [k, v] of changes) s.editCell(i, k, v);
+    if (changes.length) s.editCell(i, 'note', [rows[i].cells.note, `Corrected by voice (was ${was})`].filter(Boolean).join('; '));
+  }
+
+  // the corrected values are where the inspector is now
+  s.setCtx({
+    machine: machine ?? lc.machine,
+    lot: lot ?? lc.lot,
+    part: part !== undefined ? Number(part) : lc.part ? Number(lc.part) : undefined,
+  });
+  s.setDraft(null);
+
+  const now2 = changes.map(([k, v]) => `${label[k]} ${v}`).join(', ');
+  const rowList = targets.length === 1 ? `Row ${targets[0] + 1}` : `Rows ${targets[targets.length - 1] + 1}–${targets[0] + 1}`;
+  const message = changes.length
+    ? `Corrected ${rowList}: ${was} → ${now2}. Readings from now on use it too.`
+    : `${rowList} already says that. Nothing to change.`;
+  s.setHeard({ display: ex.display, status: 'CONFIRMED', message, target: rowList, chips: slotChips(ex.slots) });
+  s.logSpeech({ raw: text, source, status: 'CONFIRMED', message });
+  playEarcon('pass');
+  return true;
+}
+
+/**
  * Voice undo. The whole line must be the command (fillers allowed), so "undo" inside a sentence of
  * talk never deletes anything. Chrome writes "peeche" many ways; Devanagari for hi-IN.
  */
@@ -457,6 +520,8 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
 
   // "arre nahi, length 120.01" after the row was logged: fix that row, don't add a new one
   if (!s.pending && !liveDraft() && startsWithCorrection(text) && correctLoggedRow(text, source, clip)) return;
+  // "arre nahi, machine chaar" / "nahi, lot 410" / "nahi, part do": fix the rows just logged
+  if (!s.pending && !liveDraft() && startsWithCorrection(text) && correctLoggedContext(text, source)) return;
 
   // "machine 3 lot 49" (a digit lost), then just "409": the lot just set is being corrected
   const lotFix = lotRepair(text);

@@ -646,3 +646,66 @@ describe('the shop\'s own columns are remembered like Inspector', () => {
     expect(lastRow()[opId]).toBeUndefined();
   });
 });
+
+describe('"arre nahi, machine / lot / part …" fixes the rows just logged', () => {
+  const say = (...clips: string[]) => clips.forEach((c) => handleUtterance(c, 'voice'));
+  beforeEach(() => {
+    const st = useStore.getState();
+    st.clearSheet();
+    st.setDraft(null);
+    st.setPending(null);
+    st.setCtx({ machine: 'CNC-03', lot: 'B409', part: 1, inspector: '', custom: {} });
+  });
+  const logged = () => currentRows(useStore.getState()).filter((r) => r.cells.actual).map((r) => r.cells);
+
+  it('"arre nahi, machine chaar": the row moves to CNC-04, keeps its lot, and the next reading follows', () => {
+    say('bore 42.03', 'arre nahi, machine chaar');
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ machine: 'CNC-04', lot: 'B409', part: '1', actual: '42.03' });
+    expect(logged()[0].note).toMatch(/Corrected by voice \(was machine CNC-03\)/);
+    expect(useStore.getState().draft).toBeNull();
+    say('OD 56.02');
+    expect(logged()[1]).toMatchObject({ machine: 'CNC-04', lot: 'B409' });
+  });
+
+  it('"arre nahi, lot chaar sau das": the row moves to lot B410', () => {
+    say('bore 42.03', 'arre nahi, lot chaar sau das');
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ machine: 'CNC-03', lot: 'B410' });
+    expect(useStore.getState().ctx.lot).toBe('B410');
+  });
+
+  it('"arre nahi, part do": the row moves to part 2', () => {
+    say('bore 42.03', 'arre nahi, part do');
+    expect(logged()[0]).toMatchObject({ part: '2', actual: '42.03' });
+    expect(useStore.getState().ctx.part).toBe(2);
+  });
+
+  it('every reading at that stop is fixed, earlier stops are not', () => {
+    say('machine paanch lot 512', 'bore 42.01', 'machine teen lot chaar sau nau', 'bore 42.03', 'OD 56.02', 'arre nahi, machine chaar');
+    expect(logged().map((c) => c.machine)).toEqual(['CNC-05', 'CNC-04', 'CNC-04']);
+  });
+
+  it('machine and lot together', () => {
+    say('bore 42.03', 'nahi, machine chaar lot chaar sau das');
+    expect(logged()[0]).toMatchObject({ machine: 'CNC-04', lot: 'B410' });
+  });
+
+  it('without "nahi" it is just moving on: the logged row stays', () => {
+    say('bore 42.03', 'machine chaar lot chaar sau das');
+    expect(logged()[0]).toMatchObject({ machine: 'CNC-03', lot: 'B409' });
+    expect(useStore.getState().ctx).toMatchObject({ machine: 'CNC-04', lot: 'B410' });
+  });
+
+  it('the reading fix still works: "arre nahi, bore 42.04"', () => {
+    say('bore 42.03', 'arre nahi, bore 42.04');
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatchObject({ machine: 'CNC-03', actual: '42.04' });
+  });
+
+  it('nothing logged yet: it just sets the machine', () => {
+    say('arre nahi, machine chaar lot 410');
+    expect(logged()).toHaveLength(0);
+    expect(useStore.getState().ctx).toMatchObject({ machine: 'CNC-04', lot: 'B410' });
+  });
+});
