@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // no audio, speech or extension bridge in the test runner
 vi.mock('./voice/feedback', () => ({ playEarcon: () => {}, speak: () => {} }));
@@ -6,7 +6,7 @@ vi.mock('./sheetsLink', () => ({ sendRowToSheets: () => {} }));
 
 import { handleUtterance } from './controller';
 import { forgetCustomNames } from './engine';
-import { currentRows, useStore } from './store';
+import { currentColumns, currentRows, useStore } from './store';
 
 const rowById = (id: string) => currentRows(useStore.getState()).find((r) => r.id === id);
 
@@ -589,5 +589,60 @@ describe('"inspector <name>" fills the Inspector column', () => {
     say('Inspector Chaitanya');
     say('the inspector said it is fine');
     expect(useStore.getState().ctx.inspector).toBe('Chaitanya');
+  });
+});
+
+describe('the shop\'s own columns are remembered like Inspector', () => {
+  const say = (...clips: string[]) => clips.forEach((c) => handleUtterance(c, 'voice'));
+  let opId = '';
+  beforeEach(() => {
+    const st = useStore.getState();
+    st.resetColumns();
+    st.clearSheet();
+    st.setDraft(null);
+    st.setPending(null);
+    st.setCtx({ machine: 'CNC-03', lot: 'B409', part: 1, inspector: '', custom: {} });
+    const before = new Set(currentColumns(useStore.getState()).map((c) => c.id));
+    st.addColumn();
+    opId = currentColumns(useStore.getState()).find((c) => !before.has(c.id))!.id;
+    st.renameColumn(opId, 'Operator');
+  });
+  afterAll(() => useStore.getState().resetColumns());
+  const lastRow = () => currentRows(useStore.getState()).filter((r) => r.cells.actual).slice(-1)[0].cells;
+
+  it('"operator Suresh" alone sets it, and the next rows carry it', () => {
+    say('operator Suresh');
+    expect(useStore.getState().ctx.custom?.[opId]).toBe('Suresh');
+    expect(useStore.getState().heard?.status).toBe('CONTEXT_SET');
+    expect(useStore.getState().heard?.message).toMatch(/Operator: Suresh/);
+    say('bore 42.03');
+    expect(lastRow()[opId]).toBe('Suresh');
+    say('OD 56.02');
+    expect(lastRow()[opId]).toBe('Suresh');
+  });
+
+  it('said with a reading: that row and the next ones carry it', () => {
+    say('operator Suresh bore 42.03');
+    expect(lastRow()).toMatchObject({ [opId]: 'Suresh', actual: '42.03' });
+    say('OD 56.02');
+    expect(lastRow()[opId]).toBe('Suresh');
+  });
+
+  it('a new name replaces the old one from then on', () => {
+    say('operator Suresh', 'bore 42.03', 'operator Ravi', 'OD 56.02');
+    const rows = currentRows(useStore.getState()).filter((r) => r.cells.actual);
+    expect(rows.map((r) => r.cells[opId])).toEqual(['Suresh', 'Ravi']);
+  });
+
+  it('rows that need a "haan" carry it too', () => {
+    say('operator Suresh', 'bore char sau bees point aath', 'haan');
+    expect(lastRow()).toMatchObject({ [opId]: 'Suresh', actual: '42.08' });
+  });
+
+  it('a deleted column is not filled', () => {
+    say('operator Suresh');
+    useStore.getState().deleteColumn(opId);
+    say('bore 42.03');
+    expect(lastRow()[opId]).toBeUndefined();
   });
 });

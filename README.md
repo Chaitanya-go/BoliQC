@@ -77,7 +77,7 @@ Everything below works today in the live demo.
 - Drawing check, like check digits in warehouse voice picking: a reading with more decimals than the gauge shows, or far outside the tolerance, is read back instead of logged
 - Say "inspector Chaitanya" (or "inspector ka naam … hai", or in Devanagari) to fill the Inspector column of every row from then on; a reading can follow in the same breath
 - Voice undo: "peeche karo" or "undo karo" deletes the last voice row (again for the one before); rows typed by hand are never touched, and the deletion is kept in the audit trail
-- Custom columns are filled by voice too: a column named "Operator" picks up "operator Suresh"
+- Custom columns are filled by voice too: a column named "Operator" picks up "operator Suresh", and every row after that carries it (like Inspector)
 - Every reading gets a timestamp and a SHA-256 hash of the spoken audio (audit sidecar)
 - A speech log of the last 10 minutes shows what was heard and what happened to it
 - Export to a real **.xlsx** (colours plus an audit sheet) or **Copy for Sheets**; a proof-of-concept Chrome extension types rows into an open Google Sheet
@@ -121,13 +121,13 @@ Demo buttons / typed box ─────────────────┤ 
    · audit log (timestamp + SHA-256 of the audio clip) · .xlsx / TSV export
 ```
 
-**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 233 unit tests (in `src/engine/`, `src/voice/`, `src/sheet/` and `src/controller.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair. Every push runs those tests plus `docker compose up` on GitHub (badge above).
+**Why no AI model in the number path?** An LLM adds 1–3 s of latency, costs money per reading, can round or invent decimals, and adds conversational filler. Inspection numbers need to be exact and repeatable, so the parser is deterministic and covered by 238 unit tests (in `src/engine/`, `src/voice/`, `src/sheet/` and `src/controller.test.ts`), including adversarial inputs such as "-42.03", "42..03" and chatter like "machine chal rahi hai, 5 minute me". A benchmark of 62 realistic Chrome transcripts of one reading (`src/engine/mishear.benchmark.test.ts`) logs 58 correctly in one go, up from 30 before the mishearing repair. Every push runs those tests plus `docker compose up` on GitHub (badge above).
 
 **Feedback is silent by default.** A soft chime means logged, a double beep means out of tolerance, silence means chatter was ignored. The app speaks only one short question, and only when a reading can't be trusted. The mic is muted while it speaks so it never logs its own voice.
 
 ## Tests
 
-233 automated tests run with `npm test` (Vitest), on every push (GitHub Actions) and inside every Docker build.
+238 automated tests run with `npm test` (Vitest), on every push (GitHub Actions) and inside every Docker build.
 
 | File | Tests | What it checks |
 |---|---|---|

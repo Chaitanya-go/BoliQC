@@ -86,7 +86,7 @@ export function HelpCard({ onClose }: { onClose: () => void }) {
               <li><b>Result:</b> pass, fail, rework, reject. Not said? The drawing decides, marked "(auto)".</li>
               <li><b>Answers:</b> haan, nahi, ruko · <b>Fix:</b> "arre nahi …" · <b>Undo:</b> peeche karo, undo karo</li>
               <li><b>Numbers:</b> Hindi or English, "point" for decimals, digit by digit is fine</li>
-              <li><b>Extra columns:</b> add a column "Operator", then say "operator Ramesh"</li>
+              <li><b>Extra columns:</b> add a column "Operator", then say "operator Ramesh": every row from then on carries it</li>
             </ul>
           </div>
           <div>

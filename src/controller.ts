@@ -88,19 +88,27 @@ function alertFor(rec: InspectionRecord) {
   }
 }
 
-/** Custom columns can be filled by voice: a column named "Operator" picks up "operator Ramesh". */
-function customColumnValues(text: string): Cells {
+/**
+ * Custom columns can be filled by voice: a column named "Operator" picks up "operator Ramesh".
+ * Returns the values and the line with those phrases taken out.
+ */
+function takeCustomColumns(text: string): { values: Cells; rest: string } {
   const cols = currentColumns(useStore.getState()).filter((c) => !c.field && c.label.trim());
-  if (!cols.length) return {};
-  const out: Cells = {};
+  const values: Cells = {};
+  let rest = text;
   for (const col of cols) {
     const label = col.label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
     // keep the spoken word as-is ("Ramesh", "B-shift", "12.5")
-    const m = new RegExp(`(?:^|\\s)${label}\\s+(?:hai\\s+|is\\s+|ka\\s+)?([^\\s,;]+)`, 'i').exec(text);
-    if (m) out[col.id] = m[1].replace(/[.।]+$/, '');
+    const re = new RegExp(`(^|\\s)${label}\\s+(?:hai\\s+|is\\s+|ka\\s+)?([^\\s,;]+)`, 'i');
+    const m = re.exec(rest);
+    if (m) {
+      values[col.id] = m[2].replace(/[.।]+$/, '');
+      rest = rest.replace(re, ' ');
+    }
   }
-  return out;
+  return { values, rest: rest.replace(/^[\s,;.।]+|[\s,;.।]+$/g, '').trim() };
 }
+const customColumnValues = (text: string): Cells => takeCustomColumns(text).values;
 
 async function audit(rowId: string, transcript: string, rec: InspectionRecord, clip: Blob | null) {
   const hash = await sha256Hex(clip ?? `${transcript}|${new Date().toISOString()}`);
@@ -352,6 +360,21 @@ export function handleUtterance(transcript: string, source: Row['source'], clip:
     // "inspector Chaitanya, machine teen lot 409 …": the rest of the breath is handled as usual
     if (who.rest) handleUtterance(who.rest, source, clip);
     return;
+  }
+
+  // "operator Suresh": a value for the shop's own column, remembered for every row from now on (like Inspector)
+  const own = takeCustomColumns(text);
+  if (Object.keys(own.values).length) {
+    s.setCtx({ custom: { ...(s.ctx.custom ?? {}), ...own.values } });
+    if (!own.rest) {
+      const cols = currentColumns(useStore.getState());
+      const said = Object.entries(own.values).map(([id, v]) => `${cols.find((c) => c.id === id)?.label ?? id}: ${v}`);
+      const message = `${said.join(', ')}. Every row from now on carries this.`;
+      s.setHeard({ display: tokenize(text).map((t) => ({ text: t.text, struck: false })), status: 'CONTEXT_SET', message, chips: Object.values(own.values).map((v) => ({ text: v })) });
+      s.logSpeech({ raw: text, source, status: 'CONTEXT_SET', message });
+      playEarcon('pass');
+      return;
+    }
   }
 
   // several readings in one breath (hands-free in noise): one row each, in order

@@ -65,7 +65,11 @@ export const today = () => { const d = new Date(); return `${d.getFullYear()}-${
 /** Sarvam's published rate is ₹30 per hour of audio; GST (18 %) on top. An estimate: the Sarvam dashboard is the bill. */
 export const SARVAM_RUPEES_PER_MIN = (30 / 60) * 1.18;
 
-export interface PatrolContext extends Context { inspector?: string }
+export interface PatrolContext extends Context {
+  inspector?: string;
+  /** Values for the shop's own columns ("operator Suresh"), by column id. Like Inspector, every new row carries them. */
+  custom?: Record<string, string>;
+}
 
 type View = 'desk' | 'patrol';
 
@@ -284,7 +288,9 @@ export const useStore = create<State>()(
           const rows = padRows(get().sheets[get().templateId] ?? []);
           let idx = rows.findIndex((r, i) => i >= get().cursor && isBlank(r));
           if (idx === -1) idx = rows.length;
-          const row: Row = { id: uid(), cells: { ...recordToCells(rec, provisional, get().ctx.inspector ?? ''), ...extra }, injectedAt: Date.now(), source };
+          const colIds = new Set(currentColumns(get()).map((c) => c.id));
+          const remembered = Object.fromEntries(Object.entries(get().ctx.custom ?? {}).filter(([id, v]) => v && colIds.has(id)));
+          const row: Row = { id: uid(), cells: { ...recordToCells(rec, provisional, get().ctx.inspector ?? ''), ...remembered, ...extra }, injectedAt: Date.now(), source };
           const next = [...rows];
           next[idx] = row;
           set((s) => ({ sheets: { ...s.sheets, [s.templateId]: padRows(next) }, cursor: idx + 1, savedAt: Date.now() }));

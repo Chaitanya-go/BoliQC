@@ -154,7 +154,7 @@ export function Grid() {
       </div>
       </div>
       <p className="muted small" style={{ marginTop: 8 }}>
-        Voice fills the highlighted row and moves down. Click any cell or column name to edit it; drag ⋮⋮ to move a column; × deletes it. Custom columns fill by voice too: a column named "Operator" picks up "operator Ramesh".
+        Voice fills the highlighted row and moves down. Click any cell or column name to edit it; drag ⋮⋮ to move a column; × deletes it. Custom columns fill by voice too: add "Operator" and say "operator Ramesh"; every row after that carries it, like Inspector.
       </p>
     </section>
   );
